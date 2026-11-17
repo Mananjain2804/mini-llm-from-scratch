@@ -7,8 +7,8 @@
 | M0.1 Repo scaffolding | ✅ Done (2026-11-17) | `pip install -r requirements.txt` OK; `pytest` 2 passed |
 | M0.2 Char tokenizer + Shakespeare | ✅ Done (2026-11-18) | round-trip on full 1.1M-char corpus OK; vocab 65; train 1,003,854 / val 111,540 tokens; `pytest` 3 passed |
 | M0.3 Bigram baseline | ✅ Done (2026-11-18) | val 4.1744 → **2.4894** in 3000 iters (~10 s CPU); letter-like samples; `pytest` 5 passed |
-| M0.4 GPT model | ⏳ Next | |
-| M0.5 Training loop | — | |
+| M0.4 GPT model | ✅ Done (2026-11-18) | shapes, causal mask (manual + flash), flash==manual, single-batch overfit (<0.05), sampling filters: 6 tests pass. GPT-2 config w/ vocab 50257 = **124,439,808 params** (matches GPT-2 124M exactly) |
+| M0.5 Training loop | ⏳ Next | |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -29,6 +29,9 @@
 - **M0.3:** Bigram lives in its own `src/minillm/bigram.py` (model + minimal loop); hyperparameters as in-code
   defaults with CLI overrides, no YAML (it's a 10-second baseline). Table is zero-initialized so step-0 loss is
   exactly ln(V), a checkable invariant (tested).
+- **M0.4:** Parameter names mirror OpenAI GPT-2 (`transformer.wte`, `h.N.attn.c_attn`, ...) and math matches it
+  (tanh-GELU, LayerNorm eps 1e-5, fused QKV) so M1.5 can load GPT-2 weights directly. Causal mask is built per
+  forward pass (no T×T buffer stored per layer). `generate(temperature=0)` = greedy.
 - **2026-11-18:** User asked to run straight through to the end of Phase 1 without per-milestone approval,
   stopping only if something breaks, leaves the plan, or is unexpected.
 

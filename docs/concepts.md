@@ -67,3 +67,62 @@ We use the AdamW optimizer, which adapts the step size per parameter (more in M0
 ## Sampling (M0.3, `generate`)
 To generate text, feed the model a start token, turn its logits into probabilities, *randomly sample* the
 next token from them (rather than always taking the most likely one, which tends to loop), append it, repeat.
+
+## Embeddings (M0.4, `model.py` `wte`, `wpe`)
+An embedding is a learned lookup table: token ID → vector of `n_embd` numbers. Training moves tokens that
+behave similarly to nearby vectors. Attention by itself has no notion of order ("dog bites man" = "man bites
+dog"), so we also add a *position embedding*: a learned vector for position 0, 1, 2, … added to each token's
+vector. (M1.4 swaps this for RoPE.)
+
+## Self-attention (M0.4, `CausalSelfAttention`)
+The mechanism that lets tokens use context. Every token produces a *query* ("what am I looking for"), a
+*key* ("what I contain") and a *value* ("what I pass on"). A token's output is an average of all visible
+tokens' values, weighted by how well its query matches their keys (`softmax(q·k / √d)`). The `√d` keeps the
+scores from getting so large that softmax becomes a hard one-hot, which kills gradients.
+
+## Causal mask (M0.4)
+When training to predict the next token, position *t* must not see positions after *t*, or it could just copy
+the answer. We set those attention scores to −∞ before softmax so their weight is exactly 0. Our test checks
+this directly: changing future tokens must not change any earlier logits.
+
+## Multi-head attention (M0.4)
+Instead of one attention over the full vector, split it into `n_head` smaller heads that attend independently,
+then concatenate. Different heads learn different relationships (previous word, matching bracket, speaker name)
+for the same compute.
+
+## Flash / fused attention (M0.4, `use_flash`)
+`F.scaled_dot_product_attention` computes exactly the same thing as the manual version but in one fused GPU
+kernel that never stores the full T×T score matrix. Same result (tested), much faster and less memory.
+
+## MLP & GELU (M0.4, `MLP`)
+After attention mixes information *between* tokens, a small 2-layer network processes each token *separately*:
+expand to 4× width, apply a non-linearity, project back. GELU is a smooth ReLU. Without a non-linearity, stacked
+layers would collapse into one linear map. Most of the parameters live here.
+
+## Residual connections (M0.4, `Block`)
+Each sublayer computes `x = x + f(x)` instead of `x = f(x)`. The layer only has to learn a *change* to x, and
+gradients flow straight through the `+` to early layers. This is what makes deep networks trainable at all.
+
+## Layer normalization, pre-norm (M0.4)
+LayerNorm rescales each token's vector to mean 0 / variance 1 (then applies a learned scale and shift). This keeps
+activations in a healthy range as depth grows. *Pre-norm* (GPT-2) normalizes the input of each sublayer,
+`x + f(LN(x))`, leaving the residual path untouched, which trains more stably than the original post-norm.
+
+## Weight tying (M0.4)
+The input embedding (ID → vector) and the output layer (vector → score per ID) both describe "what each token
+means", so they share one matrix. That saves `V × C` parameters (38M at GPT-2 size) and usually helps slightly.
+
+## GPT-2 initialization (M0.4, `_init_weights`)
+Weights start as small random normals (std 0.02) so initial predictions are near-uniform (loss ≈ ln V). The
+output projection of every residual branch is scaled further by `1/√(2·n_layer)`: each layer adds two branches
+onto the residual stream, and without this the stream's variance would grow with depth.
+
+## Dropout (M0.4)
+During training, randomly zero a fraction of activations so the network can't rely on any single path, a
+defense against overfitting small datasets. Disabled at eval time (`model.eval()`). Big pretraining runs on
+huge data use 0.
+
+## Temperature, top-k, top-p (M0.4, `generate`)
+Knobs for sampling. *Temperature* divides logits: < 1 sharpens toward likely tokens, > 1 flattens, 0 = greedy.
+*Top-k* samples only from the k most likely tokens. *Top-p (nucleus)* samples from the smallest set whose
+probabilities add up to p, so it keeps few options when the model is confident and more when it isn't.
