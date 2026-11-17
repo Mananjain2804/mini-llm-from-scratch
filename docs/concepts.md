@@ -39,3 +39,31 @@ Token IDs are saved as a flat binary array of `uint16` (2 bytes each, enough for
 `np.memmap` opens such a file as if it were an array, but only reads the parts you index from disk.
 That lets the same loader handle 1 MB of Shakespeare and, later, 10+ GB of web text without needing the
 whole thing in RAM.
+
+## Next-token prediction & batches (M0.3, `data.get_batch`)
+A language model is trained on one task: given the tokens so far, predict the next one. We cut random
+windows of `block_size` tokens from the data; the targets are the same window shifted by one. A window of
+8 tokens therefore holds 8 training examples ("after token 1 comes 2", "after 1,2 comes 3", …). Several
+windows are stacked into a *batch* so the computer processes them in parallel.
+
+## Logits, softmax, cross-entropy (M0.3, `bigram.py`)
+For each position the model outputs one raw score (*logit*) per vocabulary entry. *Softmax* turns scores
+into probabilities: exponentiate each, divide by the sum. *Cross-entropy loss* is `-log(probability the model
+gave to the correct next token)`, averaged over all positions. Perfect prediction → loss 0; uniform guessing
+over V tokens → loss `ln(V)` (4.17 for our 65 characters). That's why every from-scratch run should start
+near `ln(V)`: much higher means the initialization is broken. Lower loss = the model is less "surprised" by real text.
+
+## Bigram model (M0.3)
+The simplest possible language model: a V×V table where row *i* is the logits for what follows token *i*.
+It sees only one token of context, so it learns letter-pair statistics ("q" → "u", "." → " ") and nothing more.
+It's the baseline every real model must beat (Shakespeare val loss ≈ 2.49).
+
+## Gradient descent & backprop (M0.3)
+Training = repeatedly: compute the loss on a batch, compute how much each parameter affects the loss (the
+*gradient*, done automatically by `loss.backward()`, a.k.a. backpropagation), then nudge every parameter a
+little in the direction that lowers the loss (`optimizer.step()`). The *learning rate* sets the nudge size.
+We use the AdamW optimizer, which adapts the step size per parameter (more in M0.5).
+
+## Sampling (M0.3, `generate`)
+To generate text, feed the model a start token, turn its logits into probabilities, *randomly sample* the
+next token from them (rather than always taking the most likely one, which tends to loop), append it, repeat.
