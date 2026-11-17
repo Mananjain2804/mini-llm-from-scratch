@@ -11,7 +11,7 @@ For char models the vocabulary is read from the checkpoint's data_dir/meta.json.
 import torch
 
 from minillm.model import GPT, GPTConfig
-from minillm.tokenizer import load_tokenizer
+from minillm.tokenizer import decode, load_tokenizer
 from minillm.utils import get_device, load_checkpoint, load_config, set_seed
 
 DEFAULTS = dict(
@@ -43,7 +43,7 @@ def main(argv=None):
     samples = []
     for _ in range(cfg["num_samples"]):
         ids = model.generate(start, cfg["max_new_tokens"], cfg["temperature"], cfg["top_k"], cfg["top_p"])
-        samples.append(tok.decode(ids[0].tolist()))
+        samples.append(decode(tok, ids[0].tolist()))
         print(samples[-1], "\n" + "-" * 60)
     return samples
 

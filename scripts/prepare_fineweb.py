@@ -4,7 +4,7 @@ Run (test size first!):
   python scripts/prepare_fineweb.py --num_tokens 50_000_000           # ~55M tokens, ~110 MB on disk
   python scripts/prepare_fineweb.py --num_tokens 10_000_000_000       # full sample-10BT: ~20 GB on disk
 
-Output (data/fineweb_edu/, gitignored):
+Output (--out_dir, default data/fineweb_edu/, gitignored):
   val_000000.bin                 the first `--val_tokens` tokens of the stream (held out)
   train_000000.bin, ...          `--shard_size` tokens each, until `--num_tokens` train tokens
   meta.json                      tokenizer + per-shard stats
@@ -29,7 +29,7 @@ import tiktoken
 from datasets import load_dataset
 from tqdm import tqdm
 
-OUT = Path(__file__).resolve().parents[1] / "data" / "fineweb_edu"
+DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "fineweb_edu"
 
 
 def doc_tokens(ds, enc, batch_docs, threads):
@@ -48,7 +48,9 @@ def main():
     p.add_argument("--dataset", default="HuggingFaceFW/fineweb-edu")
     p.add_argument("--subset", default="sample-10BT")
     p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--out_dir", type=Path, default=DEFAULT_OUT, help="e.g. a Google Drive folder on Colab")
     args = p.parse_args()
+    OUT = args.out_dir
 
     OUT.mkdir(parents=True, exist_ok=True)
     enc = tiktoken.get_encoding("gpt2")

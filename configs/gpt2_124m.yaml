@@ -1,0 +1,48 @@
+# GPT-2 small (124M params) on FineWeb-Edu. GPU only.
+#
+# Default: 1 epoch of sample-10BT = 19,073 steps x 524,288 tokens = 10B tokens.
+#   8xA100 ~2-3 h | 1xA100 ~1 day | 1xT4 (Colab) ~4 days. Colab/Kaggle: use the 2.5B run below.
+# Cheaper 2.5B-token run:  --max_iters=4768 --lr_decay_iters=4768 --warmup_iters=180
+# Both need data from:     python scripts/prepare_fineweb.py --num_tokens <N>
+# Targets (M1.3): val loss approaching ~3.3 (10B run); coherent English paragraphs.
+
+out_dir: checkpoints/gpt2_124m
+data_dir: data/fineweb_edu
+tokenizer: gpt2
+data_order: sequential   # ~1 epoch over a big corpus: see every token exactly once
+
+# model: GPT-2 small
+vocab_size: 50304        # 50257 padded to a multiple of 64 for faster kernels
+block_size: 1024
+n_layer: 12
+n_head: 12
+n_embd: 768
+dropout: 0.0             # no dropout when every token is seen only once
+bias: true
+use_flash: true
+
+# optimization (GPT-3 paper, "Small" row)
+batch_size: 16           # micro-batch per GPU. A100 40GB: 16 (80GB: 32). T4 16GB: 4. OOM -> halve it, double accum
+grad_accum_steps: 32     # total across GPUs: 16 x 1024 x 32 = 524,288 tokens/step (~0.5M, as in GPT-3)
+max_iters: 19073         # 10e9 / 524,288
+lr: 6.0e-4
+min_lr: 6.0e-5           # decay to 10% of peak
+warmup_iters: 715        # 375M tokens (GPT-3) / 524,288
+lr_decay_iters: 19073
+weight_decay: 0.1
+beta1: 0.9
+beta2: 0.95
+grad_clip: 1.0
+dtype: auto              # bf16 on Ampere+ (A100/L4/H100), fp16+GradScaler on T4/V100
+compile: true
+
+# logging / eval / checkpointing
+log_interval: 10
+eval_interval: 250       # ~131M tokens; also how often a checkpoint is saved (preemption = lose < 250 steps)
+eval_iters: 20           # 20 x 16 x 1024 = 328k val tokens per estimate
+sample_len: 64
+resume: true             # continue from out_dir/ckpt.pt if it exists -> rerun the same command after preemption
+wandb: false
+wandb_project: minillm
+seed: 1337
+device: auto

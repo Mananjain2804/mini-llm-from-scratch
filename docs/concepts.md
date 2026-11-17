@@ -194,6 +194,36 @@ state, the step number, the config and **all RNG states**. Restoring all of that
 *bit-identical* weights to one that was never interrupted, and we test exactly that. Saves are atomic (write a
 temp file, then rename) so a preempted cloud GPU can never leave a half-written checkpoint.
 
+## Distributed Data Parallel, DDP (M1.3, `train.py`)
+With N GPUs, `torchrun` starts N processes. Each holds a full copy of the model, reads a *different* slice of
+the data, and computes its own gradients. After backward, the gradients are averaged across all GPUs
+(*all-reduce*), so every copy takes the identical optimizer step and the copies stay in sync. N GPUs ≈ N× tokens
+per second. With gradient accumulation we only all-reduce on the last micro-step, since syncing every micro-step
+would waste bandwidth. Our test checks that 2 processes × 2 micro-steps give the same weights as 1 process × 4.
+
+## torch.compile (M1.3)
+Normally PyTorch runs each operation as a separate GPU kernel, writing every intermediate result to memory and
+reading it back. `torch.compile` traces the whole model once and generates fused kernels, so far fewer trips to
+memory. That's typically 1.3–2× faster. The first steps are slow while it compiles. It needs a Linux GPU machine in
+practice, so it's off in the CPU configs.
+
+## TF32 (M1.3)
+On Ampere+ GPUs, fp32 matrix multiplies can run on tensor cores with a shorter (10-bit) mantissa: several times
+faster, and the precision loss doesn't matter for training. One line:
+`torch.set_float32_matmul_precision("high")`. (Mostly relevant for any ops autocast leaves in fp32.)
+
+## Tokens/sec and MFU (M1.3)
+*Tokens/sec* is the raw training speed. *MFU (Model FLOPs Utilization)* = useful math done ÷ the GPU's peak
+math. Training costs ≈ `6 × params` FLOPs per token (forward 2×, backward 4×), plus attention. So at
+124M params and 30k tok/s we do ~23 TFLOP/s; on a T4 (65 TFLOP/s fp16 peak) that's ~35% MFU. 40–50% is very good;
+below ~20% means something (data loading, small batches, no compile) is holding the GPU back.
+
+## Compute budget: FLOPs ≈ 6 × N × D (M1.3)
+Training a model with N parameters on D tokens costs about 6·N·D FLOPs. GPT-2 124M on 10B tokens ≈ 7.4×10¹⁸ FLOPs.
+An A100 doing ~150 TFLOP/s of useful work needs ~14 hours; a T4 at ~23 TFLOP/s needs ~4 days. Hence the 2.5B-token
+option. *Chinchilla* scaling says compute-optimal training uses ~20 tokens per parameter (124M → ~2.5B tokens);
+training longer than that still helps, with diminishing returns per FLOP.
+
 ## Temperature, top-k, top-p (M0.4, `generate`)
 Knobs for sampling. *Temperature* divides logits: < 1 sharpens toward likely tokens, > 1 flattens, 0 = greedy.
 *Top-k* samples only from the k most likely tokens. *Top-p (nucleus)* samples from the smallest set whose

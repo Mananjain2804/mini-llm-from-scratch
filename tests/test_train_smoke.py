@@ -1,4 +1,5 @@
 import math
+import os
 
 import numpy as np
 import pytest
@@ -60,3 +61,46 @@ def test_lr_schedule_shape():
     assert math.isclose(train.get_lr(10, cfg), 1.0)  # cosine starts at peak
     assert math.isclose(train.get_lr(55, cfg), 0.55)  # halfway: midpoint of lr and min_lr
     assert math.isclose(train.get_lr(100, cfg), 0.1) and math.isclose(train.get_lr(500, cfg), 0.1)
+
+
+def test_gpt2_124m_config_smoke_on_cpu(tmp_path):
+    """The real gpt2_124m.yaml (sequential sharded data, GPT-2 tokenizer, vocab 50304), shrunk via overrides."""
+    import tiktoken
+
+    enc = tiktoken.get_encoding("gpt2")
+    ids = np.array(([enc.eot_token] + enc.encode_ordinary(TEXT)) * 3, dtype=np.uint16)
+    third = len(ids) // 3
+    ids[:third].tofile(tmp_path / "val_000000.bin")
+    ids[third : 2 * third].tofile(tmp_path / "train_000000.bin")
+    ids[2 * third :].tofile(tmp_path / "train_000001.bin")
+
+    over = dict(data_dir=repr(str(tmp_path)), out_dir=repr(str(tmp_path / "out")), n_layer=2, n_head=2, n_embd=32,
+                block_size=32, batch_size=4, grad_accum_steps=2, max_iters=30, lr_decay_iters=30, warmup_iters=3,
+                lr=3e-3, eval_interval=30, eval_iters=2, log_interval=10, sample_len=8, compile=False,
+                resume=False, device="'cpu'")
+    losses = train.main(["configs/gpt2_124m.yaml"] + [f"--{k}={v}" for k, v in over.items()])
+    assert losses["val"] < math.log(50304) - 2, losses  # starts at ~10.8 = ln(vocab)
+    ck = load_checkpoint(tmp_path / "out" / "ckpt.pt")
+    assert ck["loader"]["pos"] > 0  # sequential loader position is checkpointed
+
+
+def _ddp_worker(rank, world, argv, port):
+    # What `torchrun` would set. (torchrun itself can't start on Windows: this PyTorch build lacks libuv.)
+    os.environ.update(RANK=str(rank), LOCAL_RANK=str(rank), WORLD_SIZE=str(world),
+                      MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), USE_LIBUV="0")
+    train.main(argv)
+
+
+def test_ddp_two_processes_match_single_process(tmp_path):
+    """2 CPU processes x accum 2 must give the same weights as 1 process x accum 4 (same data, gradients averaged)."""
+    common = dict(data_order="sequential", max_iters=6, lr_decay_iters=6, warmup_iters=2, eval_interval=6,
+                  grad_accum_steps=4, dropout=0.0, sample_len=0, log_interval=3)
+    train.main(args(tmp_path, "single", **common))
+    ddp_argv = args(tmp_path, "ddp", **common)
+    port = 29500 + os.getpid() % 1000
+    torch.multiprocessing.spawn(_ddp_worker, args=(2, ddp_argv, port), nprocs=2, join=True)
+
+    a = load_checkpoint(tmp_path / "single" / "ckpt.pt")["model"]
+    b = load_checkpoint(tmp_path / "ddp" / "ckpt.pt")["model"]
+    for k in a:
+        assert torch.allclose(a[k], b[k], atol=1e-5), k  # not bit-equal: float sums happen in a different order

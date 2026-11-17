@@ -16,3 +16,10 @@ def load_tokenizer(name, data_dir=None):
 
         return tiktoken.get_encoding("gpt2")
     raise ValueError(f"unknown tokenizer: {name}")
+
+
+def decode(tok, ids):
+    """Decode, skipping IDs the tokenizer doesn't know: the model's padding rows (GPT-2: 50257..50303),
+    which an untrained model can still sample."""
+    n = getattr(tok, "n_vocab", None) or tok.vocab_size
+    return tok.decode([i for i in ids if i < n])

@@ -49,6 +49,20 @@ and to thou didle det shall son kind all why it
 The dear dath dusight, if do bed heard hard,
 ```
 
+## Phase 1: GPT-2 124M on FineWeb-Edu
+
+```bash
+python scripts/prepare_fineweb.py --num_tokens 50000000          # mini version (100 MB) for CPU experiments
+python -m minillm.tokenizer.bpe                                  # our own BPE: train on Shakespeare, check vs GPT-2
+```
+
+Full training needs a GPU:
+- **Free:** [notebooks/colab_train_124m.ipynb](notebooks/colab_train_124m.ipynb), a Colab T4 run of 2.5B tokens, with data
+  and checkpoints on Google Drive. Re-running the training cell resumes after a disconnect.
+- **Rented GPUs (Linux):** `bash scripts/run_cloud.sh [num_tokens]`. Prepares data, then trains with `torchrun` on
+  all GPUs. Safe to re-run after preemption.
+- **By hand:** `torchrun --standalone --nproc_per_node=8 -m minillm.train configs/gpt2_124m.yaml`
+
 ## Layout
 
 ```

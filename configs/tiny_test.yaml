@@ -30,6 +30,7 @@ beta1: 0.9
 beta2: 0.99        # a bit lower than the usual 0.999: small batches -> adapt faster
 grad_clip: 1.0
 dtype: auto
+compile: false     # torch.compile: needs Linux + GPU (Triton); big speed-up there
 
 # logging / eval / checkpointing
 log_interval: 100

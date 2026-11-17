@@ -178,6 +178,15 @@ class GPT(nn.Module):
         n = sum(p.numel() for p in self.parameters())
         return n - self.transformer.wpe.weight.numel() if non_embedding else n
 
+    def flops_per_token(self, T):
+        """Training FLOPs per token (forward + backward), from the PaLM paper's appendix B.
+
+        6 * params: each weight does one multiply-add (2 FLOPs) per token forward, and backward costs ~2x
+        forward. Attention adds 12 * n_layer * n_embd * T for the q·k and att·v matmuls over T positions.
+        """
+        c = self.cfg
+        return 6 * self.num_params(non_embedding=True) + 12 * c.n_layer * c.n_embd * T
+
     def forward(self, idx, targets=None):
         """idx: (B,T) token IDs. targets: optional (B,T) next-token IDs; -100 = ignore that position."""
         B, T = idx.shape

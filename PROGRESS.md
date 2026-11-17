@@ -11,8 +11,8 @@
 | M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. GPU run of `char_shakespeare.yaml` (target < 1.6) pending — needs Colab |
 | M1.1 BPE tokenizer | ✅ Done (2026-11-18) | 256 merges on Shakespeare in 7.9 s; merges `' t','he',' a',…,' the'(#11)…'self',' king'`; val round-trip OK; 1.88 chars/token (vs GPT-2's 3.09); **our encoder + GPT-2 merges == tiktoken** token-for-token (incl. Hindi, emoji); `pytest` 16 passed |
 | M1.2 FineWeb-Edu pipeline | ✅ Done (2026-11-18) | 50M-token mini version prepared in 76 s: 47,453 docs, ~1,054 tok/doc, train 25M+20M shards, val 5M; loads + decodes correctly; sharded random + sequential (DDP-aware, resumable) loaders tested; `pytest` 19 passed |
-| M1.3 GPT-2 124M | ⏳ Next | |
-| M1.4 Ablations | — | |
+| M1.3 GPT-2 124M | 🟡 Code done, **GPU run pending (user)** (2026-11-18) | `configs/gpt2_124m.yaml`, DDP (`torchrun`), `torch.compile`, bf16/fp16, TF32, tok/s + MFU logging, `notebooks/colab_train_124m.ipynb`, `scripts/run_cloud.sh`. CPU smoke on real FineWeb mini: val 10.85 → 7.34 in 300 steps. DDP verified: 2 CPU procs == 1 proc (atol 1e-5). `pytest` 22 passed |
+| M1.4 Ablations | ⏳ Next | |
 | M1.5 Evaluation | — | |
 
 ## Environment (dev laptop)
@@ -57,6 +57,19 @@
   `data_order: random | sequential` (sequential saves its position in the checkpoint; resume test covers both).
 - **M1.2:** Full 10B-token preparation **not run** (needs ~20 GB disk); per plan this needs the user's OK. For Colab,
   2.5B tokens (~5 GB) is the practical size (fits on Google Drive).
+- **M1.3:** `grad_accum_steps` is the *total* across GPUs (each GPU does `grad_accum_steps / world_size`), so
+  tokens/step = 524,288 regardless of GPU count. Only rank 0 evaluates/samples/saves (with the unwrapped model).
+  DDP resume re-seeds each rank (`seed + rank + step`) instead of restoring RNG (only rank 0's RNG is saved);
+  bit-exact resume is single-GPU only. Fine: the 124M run uses sequential data and no dropout.
+- **M1.3:** `torchrun` **does not work on Windows** with torch 2.15 (its launcher requires libuv, which the Windows wheel
+  lacks, and ignores `USE_LIBUV=0`). Irrelevant for Linux GPU boxes/Colab/Kaggle. The DDP code path is tested on
+  Windows by spawning 2 gloo processes with the same env vars torchrun sets. Found and fixed: `ReduceOp.AVG` is
+  NCCL-only → use SUM / world.
+- **M1.3:** Colab path = 2.5B tokens (~5 GB of shards) + checkpoints on Google Drive, resume after every disconnect.
+  The notebook needs the repo on GitHub (or uploaded to Drive); **pushing to GitHub is the user's call**.
+  `.gitattributes` forces LF for `*.sh` so `run_cloud.sh` works if the repo is copied from Windows.
+- **M1.3:** Not run here: full GPU training (plan: "user runs full training on GPU"). Throughput/MFU numbers come from
+  that run.
 - **2026-11-18:** User asked to run straight through to the end of Phase 1 without per-milestone approval,
   stopping only if something breaks, leaves the plan, or is unexpected.
 
