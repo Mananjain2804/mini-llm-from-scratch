@@ -1,0 +1,13 @@
+# Core (pinned to versions verified on Python 3.13, Windows, CPU)
+torch==2.15.0
+numpy==2.5.5
+tiktoken==0.14.0
+tokenizers==0.23.3
+datasets==5.2.0
+tqdm==4.70.1
+PyYAML==6.0.3
+pytest==9.2.0
+# Optional experiment tracking: pip install wandb
+
+# This repo itself, editable, so `import minillm` works everywhere
+-e .
