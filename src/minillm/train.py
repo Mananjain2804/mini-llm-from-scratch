@@ -19,7 +19,7 @@ from pathlib import Path
 
 import torch
 
-from minillm.data import get_batch, load_split
+from minillm.data import SequentialBatches, get_batch, load_split
 from minillm.model import GPT, GPTConfig
 from minillm.tokenizer import load_tokenizer
 from minillm.utils import (
@@ -110,6 +110,12 @@ def main(argv=None):
     model = GPT(GPTConfig.from_dict(cfg)).to(device)
     opt = configure_optimizer(model, cfg, device)
 
+    bs, T, accum = cfg["batch_size"], cfg["block_size"], cfg["grad_accum_steps"]
+    loader = SequentialBatches(splits["train"], bs, T) if cfg["data_order"] == "sequential" else None
+
+    def next_train_batch():
+        return loader.next(device) if loader else get_batch(splits["train"], bs, T, device)
+
     start_step = 0
     if cfg["resume"] and ckpt_path.exists():
         ck = load_checkpoint(ckpt_path)
@@ -117,12 +123,13 @@ def main(argv=None):
         opt.load_state_dict(ck["optimizer"])
         scaler.load_state_dict(ck["scaler"])
         set_rng_state(ck["rng"])
+        if loader:
+            loader.load_state(ck["loader"])
         start_step = ck["step"]
         log.info(f"resumed from {ckpt_path} at step {start_step}")
     elif cfg["resume"]:
         log.info(f"resume=True but no checkpoint at {ckpt_path}; starting fresh")
 
-    bs, T, accum = cfg["batch_size"], cfg["block_size"], cfg["grad_accum_steps"]
     tokens_per_step = bs * T * accum
     log.info(f"model {model.num_params():,} params | device {device} | dtype {dtype} | "
              f"{tokens_per_step:,} tokens/step | steps {start_step}->{cfg['max_iters']}")
@@ -171,7 +178,7 @@ def main(argv=None):
 
         loss_accum = torch.zeros((), device=device)
         for _ in range(accum):
-            x, y = get_batch(splits["train"], bs, T, device)
+            x, y = next_train_batch()
             with ctx:
                 _, loss = model(x, y)
             # Gradient accumulation: gradients from `accum` micro-batches add up in .grad, so dividing each
@@ -206,6 +213,7 @@ def main(argv=None):
             save_checkpoint(ckpt_path, {
                 "model": model.state_dict(), "optimizer": opt.state_dict(), "scaler": scaler.state_dict(),
                 "step": done, "config": cfg, "rng": get_rng_state(), "val_loss": losses["val"],
+                "loader": loader.state() if loader else None,
             })
             log.info(f"saved {ckpt_path}")
             t_last = time.time()  # don't count eval time in tokens/sec

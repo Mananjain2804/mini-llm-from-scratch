@@ -10,8 +10,8 @@
 | M0.4 GPT model | ✅ Done (2026-11-18) | shapes, causal mask (manual + flash), flash==manual, single-batch overfit (<0.05), sampling filters: 6 tests pass. GPT-2 config w/ vocab 50257 = **124,439,808 params** (matches GPT-2 124M exactly) |
 | M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. GPU run of `char_shakespeare.yaml` (target < 1.6) pending — needs Colab |
 | M1.1 BPE tokenizer | ✅ Done (2026-11-18) | 256 merges on Shakespeare in 7.9 s; merges `' t','he',' a',…,' the'(#11)…'self',' king'`; val round-trip OK; 1.88 chars/token (vs GPT-2's 3.09); **our encoder + GPT-2 merges == tiktoken** token-for-token (incl. Hindi, emoji); `pytest` 16 passed |
-| M1.2 FineWeb-Edu pipeline | ⏳ Next | |
-| M1.3 GPT-2 124M | — | |
+| M1.2 FineWeb-Edu pipeline | ✅ Done (2026-11-18) | 50M-token mini version prepared in 76 s: 47,453 docs, ~1,054 tok/doc, train 25M+20M shards, val 5M; loads + decodes correctly; sharded random + sequential (DDP-aware, resumable) loaders tested; `pytest` 19 passed |
+| M1.3 GPT-2 124M | ⏳ Next | |
 | M1.4 Ablations | — | |
 | M1.5 Evaluation | — | |
 
@@ -49,6 +49,14 @@
   real ranks via `BPETokenizer.from_tiktoken("gpt2")`; matching tiktoken's IDs exactly is the correctness test.
   Training dedups identical chunks (count once × frequency) to stay fast in pure Python. No special tokens in our
   BPE (training uses tiktoken, which handles `<|endoftext|>`). `regex` added to requirements (imported directly).
+- **M1.2:** Tokenization parallelism via tiktoken's threaded `encode_ordinary_batch` instead of `multiprocessing`
+  (tiktoken's Rust core releases the GIL; avoids Windows multiprocessing pitfalls). Plan said "multiprocessing".
+- **M1.2:** Split layout: `val_000000.bin` = first `--val_tokens` of the stream, then `train_NNNNNN.bin`. Overflowing
+  documents are truncated at shard ends (no doc in both splits). Mini run used 45M train + 5M val = 50M total.
+- **M1.2:** `load_split` always returns a list of memmaps (`<split>.bin` or `<split>_*.bin`); `train.py` gained
+  `data_order: random | sequential` (sequential saves its position in the checkpoint; resume test covers both).
+- **M1.2:** Full 10B-token preparation **not run** (needs ~20 GB disk); per plan this needs the user's OK. For Colab,
+  2.5B tokens (~5 GB) is the practical size (fits on Google Drive).
 - **2026-11-18:** User asked to run straight through to the end of Phase 1 without per-milestone approval,
   stopping only if something breaks, leaves the plan, or is unexpected.
 

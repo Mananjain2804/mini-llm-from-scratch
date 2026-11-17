@@ -60,6 +60,20 @@ Token IDs are saved as a flat binary array of `uint16` (2 bytes each, enough for
 That lets the same loader handle 1 MB of Shakespeare and, later, 10+ GB of web text without needing the
 whole thing in RAM.
 
+## Shards, streaming and `<|endoftext|>` (M1.2, `scripts/prepare_fineweb.py`)
+Real pretraining data is far bigger than RAM (10B tokens = 20 GB as uint16). We *stream* it: the dataset library
+downloads pieces lazily while we iterate, we tokenize each batch of documents, and write tokens into fixed-size
+*shards* (~100M tokens each). Shards keep files manageable and let a preparation run grow or be resumed one
+shard at a time. Every document starts with the special `<|endoftext|>` token, so the model learns that what
+follows it is unrelated to what came before. When a training window spans two documents, the model can tell.
+
+## Random vs sequential batches (M1.2, `data.py`)
+*Random* sampling picks windows at random offsets. It's simple and fine when we loop over a small dataset many
+times (Shakespeare: ~30 epochs). For big pretraining runs we do about *one* pass over the data, and random
+sampling would show some tokens twice and skip ~37% of them. *Sequential* batches walk the shards in order, so
+every token is used exactly once per epoch. With several GPUs (DDP), each GPU reads its own disjoint slice. The
+loader's position is saved in the checkpoint so a resumed run continues at the exact token.
+
 ## Next-token prediction & batches (M0.3, `data.get_batch`)
 A language model is trained on one task: given the tokens so far, predict the next one. We cut random
 windows of `block_size` tokens from the data; the targets are the same window shifted by one. A window of

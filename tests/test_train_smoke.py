@@ -1,6 +1,7 @@
 import math
 
 import numpy as np
+import pytest
 import torch
 
 from minillm import sample, train
@@ -36,8 +37,10 @@ def test_training_reduces_loss_and_sampling_works(tmp_path):
     assert out[0].startswith("To be") and len(out[0]) == len("To be") + 30
 
 
-def test_resume_matches_uninterrupted_run_exactly(tmp_path):
-    common = dict(lr_decay_iters=12, warmup_iters=2, eval_interval=6, dropout=0.1)  # dropout -> RNG matters
+@pytest.mark.parametrize("data_order", ["random", "sequential"])
+def test_resume_matches_uninterrupted_run_exactly(tmp_path, data_order):
+    common = dict(lr_decay_iters=12, warmup_iters=2, eval_interval=6, dropout=0.1,  # dropout -> RNG matters
+                  data_order=data_order)
     train.main(args(tmp_path, "straight", max_iters=12, **common))
     train.main(args(tmp_path, "resumed", max_iters=6, **common))  # "preempted" at step 6
     train.main(args(tmp_path, "resumed", max_iters=12, resume=True, **common))

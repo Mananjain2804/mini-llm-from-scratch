@@ -4,6 +4,7 @@
 out_dir: checkpoints/char_shakespeare
 data_dir: data/shakespeare_char
 tokenizer: char
+data_order: random   # random windows (small data, many epochs) | sequential (big data, ~1 epoch)
 
 # model
 vocab_size: 65
