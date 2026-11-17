@@ -224,6 +224,58 @@ An A100 doing ~150 TFLOP/s of useful work needs ~14 hours; a T4 at ~23 TFLOP/s n
 option. *Chinchilla* scaling says compute-optimal training uses ~20 tokens per parameter (124M → ~2.5B tokens);
 training longer than that still helps, with diminishing returns per FLOP.
 
+## RoPE: rotary position embedding (M1.4, `pos_emb: rope`)
+Instead of *adding* a learned position vector to each token, rotate the query and key vectors by an angle
+proportional to their position (each pair of dimensions spins at its own frequency). The dot product of two
+rotated vectors depends only on the *difference* of their angles, so attention scores depend on the relative
+distance between tokens, not their absolute positions. That's what language mostly cares about ("the word 2 back").
+No position table to learn, and it extends more gracefully to longer contexts. Used by Llama, Mistral, Qwen, Gemma.
+
+## RMSNorm (M1.4, `norm: rmsnorm`)
+A simplified LayerNorm: divide each vector by its root-mean-square and apply a learned scale, skipping the
+mean-subtraction and the bias. It's slightly cheaper, and in practice just as good. The mean-centering turned out
+not to matter. Standard in modern LLMs.
+
+## SwiGLU (M1.4, `mlp: swiglu`)
+A *gated* MLP: two parallel projections, one passed through SiLU (a smooth ReLU) acting as a per-unit gate on the
+other: `down(silu(gate(x)) * up(x))`. The gate lets the network decide what passes through, which is more
+expressive than a fixed activation. It uses 3 matrices instead of 2, so the hidden width shrinks from 4·C to ~8/3·C
+to keep the parameter count equal (and the comparison fair).
+
+## Grouped-query attention, GQA (M1.4, `n_kv_head`)
+Several query heads share one key/value head. During generation the model caches every past token's keys and
+values (the *KV cache*); with 4× fewer k/v heads that cache is 4× smaller, so longer contexts and bigger batches
+fit in memory. The cost is a little quality. It's a memory/speed trade-off for inference, not a training improvement.
+
+## QK-norm (M1.4, `qk_norm`)
+Normalize each query and key vector (RMSNorm per head) before the dot product. This caps how large attention
+scores can get, preventing softmax from collapsing onto one token because of a few exploding logits, a known
+cause of loss spikes in big, long training runs. At small scale it mostly matters for stability, not final loss.
+
+## Ablation study (M1.4)
+Change exactly one thing, keep everything else (data, budget, seed, hyperparameters) fixed, and measure. Run
+several seeds, because runs differ by random chance; a difference smaller than the seed-to-seed spread is not
+evidence. We compare *paired* differences (variant minus baseline with the same seed and the same batches),
+which cancels most of that noise.
+
+## Perplexity (M1.5)
+`exp(cross-entropy loss)`. A loss of 3.3 → perplexity 27: on average the model is as uncertain as if picking
+uniformly among 27 tokens. Lower is better. It's only comparable between models with the same tokenizer on
+the same text (and ideally the same context length).
+
+## HellaSwag (M1.5)
+A multiple-choice benchmark of everyday-situation sentence completions: given a context, which of 4 endings
+is right? A base model doesn't "answer". We compute how likely it finds each ending (average loss over
+the ending's tokens) and pick the most likely. Random guessing = 25%, GPT-2 124M ≈ 29–30%, GPT-3 175B ≈ 79%.
+It's useful because it keeps improving smoothly with scale, unlike many benchmarks small models score 0 on.
+
+## Correctness check by loading GPT-2's weights (M1.5, `GPT.from_pretrained`)
+If our model code is truly the GPT-2 architecture, then OpenAI's trained weights loaded into it must produce
+the same outputs as the reference implementation. We load them (transposing four matrices OpenAI stored the
+other way round) and compare logits with Hugging Face's GPT-2: max difference 2.4e-4 on logits of scale ~7,
+with an identical top prediction at every position. Any bug in attention, masking, normalization, GELU or weight
+tying would show up as large differences.
+
 ## Temperature, top-k, top-p (M0.4, `generate`)
 Knobs for sampling. *Temperature* divides logits: < 1 sharpens toward likely tokens, > 1 flattens, 0 = greedy.
 *Top-k* samples only from the k most likely tokens. *Top-p (nucleus)* samples from the smallest set whose

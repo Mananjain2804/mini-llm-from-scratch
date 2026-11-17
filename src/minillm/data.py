@@ -38,17 +38,18 @@ def _to_device(t, device):
     return t.to(device)
 
 
-def get_batch(shards, batch_size, block_size, device="cpu"):
+def get_batch(shards, batch_size, block_size, device="cpu", generator=None):
     """Sample `batch_size` random windows. Returns (x, y), both int64 of shape (B, T).
 
     Every valid window in every shard is equally likely (windows never straddle two shards).
     Random offsets give each batch a mix of different parts of the corpus, so consecutive gradient
-    estimates are less correlated. Uses torch's RNG, so `set_seed` makes batches reproducible.
+    estimates are less correlated. Uses torch's global RNG (so `set_seed` makes batches reproducible),
+    or `generator` if given (eval uses a fixed one to score every model on the same batches).
     """
     if isinstance(shards, np.ndarray):
         shards = [shards]
     n_starts = np.array([len(s) - block_size for s in shards])  # valid window starts per shard
-    flat = torch.randint(int(n_starts.sum()), (batch_size,)).numpy()
+    flat = torch.randint(int(n_starts.sum()), (batch_size,), generator=generator).numpy()
     shard_of = np.searchsorted(np.cumsum(n_starts), flat, side="right")
     offsets = flat - np.concatenate([[0], np.cumsum(n_starts)])[shard_of]
     # uint16 -> int64: PyTorch embedding lookups and cross_entropy targets need int64 ("long") indices.

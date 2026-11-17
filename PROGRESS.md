@@ -11,9 +11,9 @@
 | M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. GPU run of `char_shakespeare.yaml` (target < 1.6) pending — needs Colab |
 | M1.1 BPE tokenizer | ✅ Done (2026-11-18) | 256 merges on Shakespeare in 7.9 s; merges `' t','he',' a',…,' the'(#11)…'self',' king'`; val round-trip OK; 1.88 chars/token (vs GPT-2's 3.09); **our encoder + GPT-2 merges == tiktoken** token-for-token (incl. Hindi, emoji); `pytest` 16 passed |
 | M1.2 FineWeb-Edu pipeline | ✅ Done (2026-11-18) | 50M-token mini version prepared in 76 s: 47,453 docs, ~1,054 tok/doc, train 25M+20M shards, val 5M; loads + decodes correctly; sharded random + sequential (DDP-aware, resumable) loaders tested; `pytest` 19 passed |
-| M1.3 GPT-2 124M | 🟡 Code done, **GPU run pending (user)** (2026-11-18) | `configs/gpt2_124m.yaml`, DDP (`torchrun`), `torch.compile`, bf16/fp16, TF32, tok/s + MFU logging, `notebooks/colab_train_124m.ipynb`, `scripts/run_cloud.sh`. CPU smoke on real FineWeb mini: val 10.85 → 7.34 in 300 steps. DDP verified: 2 CPU procs == 1 proc (atol 1e-5). `pytest` 22 passed |
-| M1.4 Ablations | ⏳ Next | |
-| M1.5 Evaluation | — | |
+| M1.3 GPT-2 124M | 🟡 Code done, **GPU run pending (user)** (2026-11-18) | `configs/gpt2_124m.yaml`, DDP (`torchrun`), `torch.compile`, bf16/fp16, TF32, tok/s + MFU logging, `notebooks/colab_train_124m.ipynb`, `scripts/run_cloud.sh`. CPU smoke on real FineWeb mini: val 10.85 → 7.34 in 300 steps. DDP verified: 2 CPU procs == 1 proc (atol 1e-5). `pytest` 21 passed |
+| M1.4 Ablations | ✅ Done (2026-11-18) | 7 variants × 3 seeds (char-level, CPU, paired). Δ val vs GPT-2 baseline (1.835): **RoPE −0.163**, **SwiGLU −0.098**, **QK-norm −0.065**, RMSNorm −0.001 (noise), GQA +0.016; **RoPE+RMSNorm+SwiGLU −0.259** (val 1.576). Table + conclusions in `docs/experiments.md` |
+| M1.5 Evaluation | 🟡 Done except HellaSwag (**blocked: dataset DMCA'd, team decision needed**) (2026-11-18) | `eval.py` (val loss, perplexity, HellaSwag scorer). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643** (ppl 26.2) = the bar for our 124M. `pytest` 31 passed |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -73,5 +73,22 @@
 - **2026-11-18:** User asked to run straight through to the end of Phase 1 without per-milestone approval,
   stopping only if something breaks, leaves the plan, or is unexpected.
 
+- **M1.4:** Architecture switches in `GPTConfig` (`pos_emb`, `norm`, `mlp`, `n_kv_head`, `qk_norm`); defaults = exact
+  GPT-2, so checkpoints, GPT-2 weight loading and all earlier results are unchanged. RMSNorm uses PyTorch's built-in
+  `nn.RMSNorm`. SwiGLU hidden = 8/3·C (rounded to ×8) to match the GELU MLP's parameter count (tested within 2%).
+- **M1.4:** Ablations run on **char-level Shakespeare on CPU**, not FineWeb: the CPU does ~2.2k tok/s with the 50k-vocab
+  head, too slow for a meaningful FineWeb budget. Caveat: small-scale char-level results may not transfer 1:1 to 124M.
+  Fair comparison: `train.py` now re-seeds after model init (same seed ⇒ same batches for every architecture) and
+  evaluates on fixed batches (fixed-seed generator), so per-seed paired deltas cancel most of the noise.
+- **M1.5:** `transformers` added (GPT-2 reference + weight loading). Val loss is computed deterministically over the
+  first N val tokens in back-to-back windows (not random batches).
+- **M1.5:** **HellaSwag is blocked.** `github.com/rowanz/hellaswag` returns 404; the GitHub API maps it to a **wikiHow DMCA
+  takedown (github/dmca 2026-09-14)**. A Hugging Face mirror (`Rowan/hellaswag`) still exists, but it's the same contested
+  content, so it was **not downloaded**: that's the team's licensing call. `eval.py` no longer auto-downloads. It uses a
+  local file if present, otherwise exits with an explanation (`--hellaswag -1` skips it).
+
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
+- **HellaSwag source** (see Decisions, M1.5): use the HF mirror anyway, swap in a different benchmark, or skip?
+- **GPU runs pending (user):** `char_shakespeare.yaml` (M0.5 target val < 1.6) and GPT-2 124M (M1.3 target val ≈ 3.3).
+  Needs the repo on GitHub (or Drive) for the Colab notebook.

@@ -77,6 +77,62 @@ Every training run worth remembering: config, result, notes. Newest at the botto
 - `notebooks/colab_train_124m.ipynb` (Colab T4, 2.5B tokens recommended) or `bash scripts/run_cloud.sh` (rented A100s, 10B).
 - Target: val ≈ 3.3 (10B tokens), coherent paragraphs.
 
+### E1.4 — Architecture ablations (M1.4)
+- **Command:** `python scripts/run_ablations.py` (config `configs/ablation.yaml`; results in `checkpoints/ablation/results.json`).
+- **Setup:** char-level Shakespeare (CPU-feasible; the FineWeb setup runs at ~2.2k tok/s on this CPU). 4 layers, 4 heads,
+  d=128, context 128, ~0.8M params, batch 12, 2000 steps (3.1M tokens), AdamW 1e-3 → 1e-4 cosine, no dropout.
+  **One change at a time** vs the GPT-2 baseline, **3 seeds** each. Same seed ⇒ identical training batches across
+  variants, and val is scored on the same 100 fixed batches (~154k tokens), so deltas are *paired* per seed.
+
+| variant | params | val loss (mean ± std, 3 seeds) | **Δ val vs baseline** (paired mean ± std) | per-seed Δ |
+|---|---:|---:|---:|---|
+| baseline (GPT-2: learned pos, LayerNorm, GELU) | 818,048 | 1.8347 ± 0.0097 | — | — |
+| + RoPE | 801,664 | 1.6720 ± 0.0009 | **−0.1628 ± 0.0088** | −0.172 −0.154 −0.162 |
+| + RMSNorm | 816,896 | 1.8340 ± 0.0114 | −0.0008 ± 0.0072 | −0.005 −0.005 +0.008 |
+| + SwiGLU (param-matched) | 822,848 | 1.7368 ± 0.0277 | **−0.0980 ± 0.0194** | −0.088 −0.120 −0.085 |
+| + QK-norm | 818,560 | 1.7700 ± 0.0126 | **−0.0648 ± 0.0158** | −0.068 −0.048 −0.079 |
+| + GQA (2 of 4 k/v heads) | 752,000 | 1.8508 ± 0.0074 | +0.0161 ± 0.0129 | +0.001 +0.022 +0.025 |
+| **RoPE + RMSNorm + SwiGLU (Llama-style)** | 805,312 | **1.5762 ± 0.0143** | **−0.2586 ± 0.0118** | −0.254 −0.250 −0.272 |
+
+(Wall-clock per run ranged 3–10 min; early runs shared the CPU with other jobs, so timings are not a speed comparison.)
+
+**Conclusions**
+- **RoPE: big, rock-solid win** (−0.16, same sign and size on every seed). Learned position vectors have to be learned
+  one by one from data; at this small budget that's expensive, while RoPE provides relative position for free. Expect a
+  smaller (but still positive) gap at 124M/10B tokens, where learned embeddings get plenty of data.
+- **SwiGLU: clear win** (−0.10) at equal parameter count. The gating is simply a better MLP.
+- **RMSNorm: no measurable difference** (−0.001 ± 0.007, inside seed noise). As expected: its benefit is simplicity
+  and speed, not loss. Adopt it because it's cheaper, not because it's better.
+- **QK-norm: a real win here** (−0.065). Normalized q/k keep attention logits in a well-behaved range at lr 1e-3. Its
+  known benefit at scale is stability (no loss spikes); this small-scale gain may partly be an LR interaction. Worth
+  re-checking at 124M before relying on it.
+- **GQA: small cost** (+0.016, with 8% fewer params). That's expected: GQA trades a little quality for a 2× smaller KV
+  cache at inference. Use it for serving efficiency, not quality.
+- **The gains stack almost additively:** RoPE + RMSNorm + SwiGLU = −0.259 vs the sum of individual effects −0.262.
+
+**Recommendation for our own 124M GPU run:** train the Llama-style variant
+(`--pos_emb=rope --norm=rmsnorm --mlp=swiglu`, optionally `--qk_norm=True`). Same hyperparameters work. Keep the plain
+GPT-2 architecture only if we want a like-for-like comparison against OpenAI's GPT-2 (whose weights only load into the
+default architecture). Caveat: these are 0.8M-param, char-level, 3M-token results; effect sizes at 124M will differ.
+
+### E1.5 — Evaluation (M1.5)
+- **Command:** `python -m minillm.eval --models gpt2 checkpoints/fineweb_cpu_smoke/ckpt.pt --hellaswag -1`
+- Val = first 262,144 tokens of our FineWeb-Edu val shard, non-overlapping windows of each model's context.
+
+| model | params | context | FineWeb-Edu val loss | perplexity | HellaSwag acc_norm |
+|---|---:|---:|---:|---:|---:|
+| OpenAI GPT-2 124M weights, **running in our `model.py`** | 124,439,808 | 1024 | **3.2643** | 26.2 | blocked (see data_cards) |
+| ours: CPU smoke (E1.3a, 0.6M training tokens) | 7,265,024 | 256 | 7.3431 | 1545.4 | blocked |
+| ours: GPT-2 124M (E1.3b) | 124M | 1024 | *pending GPU run* | | |
+
+- **Model-correctness check** (`tests/test_eval.py`): OpenAI's GPT-2 weights in our code vs Hugging Face's GPT2LMHeadModel
+  on 4×1024 random tokens. **Max |logit diff| 2.37e-4** (mean 8.2e-6; logit std 6.8), **argmax identical at 100%** of
+  positions. Parameter count identical (124,439,808). `model.py` is a faithful GPT-2.
+- GPT-2's 3.26 is the bar for our own 124M run (target "≈3.3 or lower"). GPT-2 was trained on WebText, not FineWeb-Edu,
+  so a model trained *on* FineWeb-Edu can beat it here with fewer tokens.
+- **HellaSwag not run:** the official dataset repo was removed by a wikiHow DMCA notice (Sept 2026). Waiting on a
+  team decision (see `docs/data_cards.md`). The scoring code is implemented and unit-tested on a hand-made example.
+
 ### E0.5b — 10.7M char GPT on GPU (M0.5) — *pending, needs a GPU*
 - **Command:** `python -m minillm.train configs/char_shakespeare.yaml` (6 layers, 6 heads, d=384, context 256, dropout 0.2).
 - **Target:** val < 1.6. Too slow for a laptop CPU (~3–5 s/step × 5000 steps). Run it in the Colab notebook (M1.3).

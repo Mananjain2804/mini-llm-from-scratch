@@ -1,0 +1,47 @@
+# M1.4 architecture ablations: short fixed-budget CPU runs (char-level Shakespeare), one change at a time.
+# Driven by scripts/run_ablations.py, which overrides the architecture switches and seed.
+
+out_dir: checkpoints/ablation
+data_dir: data/shakespeare_char
+tokenizer: char
+data_order: random
+
+# model (~0.8M params, the baseline is plain GPT-2 architecture)
+vocab_size: 65
+block_size: 128
+n_layer: 4
+n_head: 4
+n_embd: 128
+dropout: 0.0
+bias: true
+use_flash: true
+pos_emb: learned     # learned | rope
+norm: layernorm      # layernorm | rmsnorm
+mlp: gelu            # gelu | swiglu
+n_kv_head: 0         # 0 = standard multi-head; 1 or 2 = grouped-query attention
+qk_norm: false
+
+# fixed budget: 2000 steps x 12 x 128 = 3.1M tokens (~3 epochs of Shakespeare)
+batch_size: 12
+grad_accum_steps: 1
+max_iters: 2000
+lr: 1.0e-3
+min_lr: 1.0e-4
+warmup_iters: 100
+lr_decay_iters: 2000
+weight_decay: 0.1
+beta1: 0.9
+beta2: 0.99
+grad_clip: 1.0
+dtype: auto
+compile: false
+
+log_interval: 500
+eval_interval: 500
+eval_iters: 100      # 100 fixed batches -> ~154k val tokens per estimate
+sample_len: 0
+resume: false
+wandb: false
+wandb_project: minillm
+seed: 1337
+device: auto

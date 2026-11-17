@@ -87,13 +87,18 @@ def pick_dtype(name, device_type):
 
 @torch.no_grad()
 def estimate_loss(model, splits, batch_size, block_size, eval_iters, device, ctx=nullcontext()):
-    """Average loss over `eval_iters` random batches per split — one batch alone is too noisy to compare runs."""
+    """Average loss over `eval_iters` random batches per split — one batch alone is too noisy to compare runs.
+
+    The batches come from a fixed-seed generator: every evaluation (every step, every run, every architecture)
+    scores the *same* windows, so differences between numbers come from the models, not from batch luck.
+    """
     model.eval()
     out = {}
     for name, data in splits.items():
+        gen = torch.Generator().manual_seed(1234)
         total = 0.0
         for _ in range(eval_iters):
-            x, y = get_batch(data, batch_size, block_size, device)
+            x, y = get_batch(data, batch_size, block_size, device, generator=gen)
             with ctx:
                 total += model(x, y)[1].item()
         out[name] = total / eval_iters
@@ -122,7 +127,7 @@ def main(argv=None):
         device = get_device() if cfg["device"] == "auto" else cfg["device"]
     master = rank == 0  # only rank 0 logs, evaluates and saves
     device_type = "cuda" if device.startswith("cuda") else device
-    set_seed(cfg["seed"] + rank)  # different random batches/dropout per GPU (DDP syncs the initial weights)
+    set_seed(cfg["seed"])  # same initial weights on every GPU
 
     out_dir = Path(cfg["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -141,6 +146,10 @@ def main(argv=None):
     tok = load_tokenizer(cfg["tokenizer"], cfg["data_dir"])
     raw_model = GPT(GPTConfig.from_dict(cfg)).to(device)  # unwrapped: used for eval, sampling, saving
     opt = configure_optimizer(raw_model, cfg, device_type)
+    # Re-seed after building the model: (1) each GPU gets its own batch/dropout stream; (2) the data order no
+    # longer depends on how many random numbers the init consumed, so two architectures trained with the same
+    # seed see exactly the same batches (a fair, paired comparison for ablations).
+    set_seed(cfg["seed"] + rank)
 
     bs, T = cfg["batch_size"], cfg["block_size"]
     assert cfg["grad_accum_steps"] % world == 0, "grad_accum_steps must be divisible by the number of GPUs"

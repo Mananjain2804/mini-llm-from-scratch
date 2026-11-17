@@ -63,6 +63,20 @@ Full training needs a GPU:
   all GPUs. Safe to re-run after preemption.
 - **By hand:** `torchrun --standalone --nproc_per_node=8 -m minillm.train configs/gpt2_124m.yaml`
 
+Architecture ablations (RoPE, RMSNorm, SwiGLU, QK-norm, GQA vs the GPT-2 baseline; ~1 h on a laptop CPU):
+```bash
+python scripts/run_ablations.py
+```
+Any switch can also be used in a real run, e.g. a Llama-style 124M:
+`--pos_emb=rope --norm=rmsnorm --mlp=swiglu`.
+
+Evaluation (val loss / perplexity on FineWeb-Edu, optional HellaSwag; see `docs/data_cards.md` about HellaSwag):
+```bash
+python -m minillm.eval --models gpt2 checkpoints/gpt2_124m/ckpt.pt --hellaswag -1
+```
+`gpt2` = OpenAI's weights loaded into *our* model code; `pytest tests/test_eval.py` checks that its logits match
+Hugging Face's GPT-2 (max diff 2.4e-4).
+
 ## Layout
 
 ```

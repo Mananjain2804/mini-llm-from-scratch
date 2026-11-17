@@ -20,6 +20,11 @@ n_embd: 768
 dropout: 0.0             # no dropout when every token is seen only once
 bias: true
 use_flash: true
+pos_emb: learned         # M1.4 switches (defaults = GPT-2). Llama-style: rope / rmsnorm / swiglu
+norm: layernorm
+mlp: gelu
+n_kv_head: 0             # 0 = standard multi-head attention
+qk_norm: false
 
 # optimization (GPT-3 paper, "Small" row)
 batch_size: 16           # micro-batch per GPU. A100 40GB: 16 (80GB: 32). T4 16GB: 4. OOM -> halve it, double accum

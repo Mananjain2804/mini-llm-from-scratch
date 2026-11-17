@@ -32,5 +32,24 @@ Every dataset (and later, base model) used in this repo: source, size, license, 
 - **Mini version prepared locally (2026-11-18):** `--num_tokens 45000000 --val_tokens 5000000 --shard_size 25000000`
   → 47,453 docs, 50,000,000 tokens (val 5M, train 25M + 20M), ~1,054 tokens/doc, 49,517 distinct token IDs used.
   76 s on a home connection, 100 MB on disk.
-- **Known caveats:** English only; web text contains some encoding damage (e.g. `’` already replaced by `�` in the
+- **Known caveats (FineWeb-Edu):** English only; web text contains some encoding damage (e.g. `’` already replaced by `�` in the
   source); educational filter skews away from conversation, fiction and code.
+
+## OpenAI GPT-2 124M weights (M1.5, evaluation only)
+- **Source:** Hugging Face `openai-community/gpt2` (alias `gpt2`), `model.safetensors` (~550 MB), loaded with
+  `transformers` and copied into our `GPT` class (`GPT.from_pretrained`).
+- **License:** **MIT** (OpenAI's GPT-2 release).
+- **Use:** correctness check of `model.py` (logits must match Hugging Face's implementation) and as the reference
+  row in eval tables. Not trained on or redistributed.
+
+## HellaSwag validation set (M1.5) — ⚠️ BLOCKED, needs a team decision
+- **Original source:** `github.com/rowanz/hellaswag` (`data/hellaswag_val.jsonl`, 10,042 items), released under the
+  MIT license by Zellers et al. (2019). Contexts come from ActivityNet captions and **wikiHow** articles.
+- **Status (checked 2026-11-18):** the GitHub repository now returns 404. The GitHub API resolves it to a
+  **DMCA takedown filed by wikiHow** (`github/dmca`, `2026/09/2026-09-14-wikihow.md`), which claims the wikiHow-derived
+  text is an unauthorized copy of wikiHow's copyrighted articles.
+- A mirror still exists on Hugging Face (`Rowan/hellaswag`, no license tag on the card, not gated), but the
+  copyright claim is the same content. **We have not downloaded it.** `eval.py` reads a local
+  `data/hellaswag/hellaswag_val.jsonl` only if the team decides to place one there.
+- **Possible alternatives** for the same "small base model, zero-shot, likelihood-scored" role (re-verify each
+  license before adopting): ARC-Easy (AI2, CC BY-SA 4.0), LAMBADA (CC BY 4.0), PIQA (license listing varies by mirror).

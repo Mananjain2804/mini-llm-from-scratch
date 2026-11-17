@@ -1,4 +1,6 @@
 """M0.4 — A GPT (decoder-only transformer) language model, written from scratch.
+M1.4 adds optional modern upgrades (RoPE, RMSNorm, SwiGLU, GQA, QK-norm) as config switches;
+the defaults are exactly GPT-2.
 
 Shape notation used in comments:
   B = batch size, T = sequence length (time), C = n_embd (channels / model width),
@@ -34,11 +36,46 @@ class GPTConfig:
     dropout: float = 0.0  # 0 for pretraining big models; ~0.2 helps small models on tiny data
     bias: bool = True  # GPT-2 uses biases in Linear layers and LayerNorms
     use_flash: bool = True  # fused attention kernel (same math as the manual version, much faster)
+    # --- M1.4 architecture switches (defaults = GPT-2) ---
+    pos_emb: str = "learned"  # "learned" (GPT-2) | "rope" (rotary, Llama-style)
+    norm: str = "layernorm"  # "layernorm" (GPT-2) | "rmsnorm"
+    mlp: str = "gelu"  # "gelu" (GPT-2) | "swiglu"
+    n_kv_head: int = 0  # grouped-query attention: number of key/value heads; 0 = same as n_head (standard MHA)
+    qk_norm: bool = False  # RMS-normalize queries and keys per head before attention
 
     @classmethod
     def from_dict(cls, d):
         """Build from a (larger) config dict, ignoring keys that aren't model settings."""
         return cls(**{f.name: d[f.name] for f in fields(cls) if f.name in d})
+
+
+def make_norm(cfg, dim=None):
+    """LayerNorm: subtract the mean, divide by std, then learned scale + shift (GPT-2).
+    RMSNorm: only divide by the root-mean-square, then learned scale. No mean, no shift: cheaper, and in
+    practice just as good. Used by Llama, Mistral, Qwen, Gemma."""
+    dim = dim or cfg.n_embd
+    if cfg.norm == "rmsnorm":
+        return nn.RMSNorm(dim, eps=1e-5)
+    return nn.LayerNorm(dim, bias=cfg.bias)
+
+
+def rope_cos_sin(T, hs, base=10000.0, device=None):
+    """Precompute RoPE rotation angles: position t, frequency pair i -> angle t / base^(2i/hs). Returns (T, hs/2) x2."""
+    inv_freq = 1.0 / (base ** (torch.arange(0, hs, 2, device=device).float() / hs))
+    angles = torch.outer(torch.arange(T, device=device).float(), inv_freq)
+    return angles.cos(), angles.sin()
+
+
+def apply_rope(x, cos, sin):
+    """Rotary position embedding (RoPE). x: (B, nh, T, hs).
+
+    Treat each head vector as hs/2 pairs of numbers (2D points) and rotate pair i at position t by angle
+    t * freq_i. After rotating both q and k, their dot product depends only on the *relative* distance
+    between the two positions (rotations by a and b leave an angle of a - b between them), which is what
+    attention actually cares about. No learned position table, and it generalizes better to new lengths.
+    """
+    x1, x2 = x.chunk(2, dim=-1)  # first half / second half of each head vector form the pairs
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).type_as(x)
 
 
 class CausalSelfAttention(nn.Module):
@@ -58,18 +95,37 @@ class CausalSelfAttention(nn.Module):
         super().__init__()
         assert cfg.n_embd % cfg.n_head == 0, "n_embd must be divisible by n_head"
         self.n_head = cfg.n_head
+        self.n_kv_head = cfg.n_kv_head or cfg.n_head
+        assert cfg.n_head % self.n_kv_head == 0, "n_head must be a multiple of n_kv_head"
+        self.hs = cfg.n_embd // cfg.n_head
         self.use_flash = cfg.use_flash
         self.dropout = cfg.dropout
-        self.c_attn = nn.Linear(cfg.n_embd, 3 * cfg.n_embd, bias=cfg.bias)  # q, k, v in one matmul
+        # q, k, v in one matmul. With GQA, k and v have fewer heads than q (smaller output).
+        self.c_attn = nn.Linear(cfg.n_embd, cfg.n_embd + 2 * self.n_kv_head * self.hs, bias=cfg.bias)
         self.c_proj = nn.Linear(cfg.n_embd, cfg.n_embd, bias=cfg.bias)  # mixes the heads back together
         self.attn_dropout = nn.Dropout(cfg.dropout)
         self.resid_dropout = nn.Dropout(cfg.dropout)
+        # QK-norm: normalizing q and k bounds the attention scores, so softmax can't saturate from a few
+        # huge logits (a known source of loss spikes in large/long training runs).
+        self.q_norm = make_norm(cfg, self.hs) if cfg.qk_norm else nn.Identity()
+        self.k_norm = make_norm(cfg, self.hs) if cfg.qk_norm else nn.Identity()
 
-    def forward(self, x):
+    def forward(self, x, rope=None):
         B, T, C = x.shape
-        q, k, v = self.c_attn(x).split(C, dim=2)  # each (B,T,C)
-        # Split C into nh heads of size hs and move heads next to batch: (B,T,C) -> (B,nh,T,hs).
-        q, k, v = (t.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) for t in (q, k, v))
+        kv_dim = self.n_kv_head * self.hs
+        q, k, v = self.c_attn(x).split([C, kv_dim, kv_dim], dim=2)
+        # Split into heads and move heads next to batch: (B,T,heads*hs) -> (B,heads,T,hs).
+        q = q.view(B, T, self.n_head, self.hs).transpose(1, 2)
+        k = k.view(B, T, self.n_kv_head, self.hs).transpose(1, 2)
+        v = v.view(B, T, self.n_kv_head, self.hs).transpose(1, 2)
+        q, k = self.q_norm(q), self.k_norm(k)
+        if rope is not None:
+            q, k = apply_rope(q, *rope), apply_rope(k, *rope)
+        if self.n_kv_head != self.n_head:
+            # Grouped-query attention: each k/v head is shared by a group of query heads. Fewer k/v heads =
+            # a smaller KV cache at inference time (memory per generated token), at a small quality cost.
+            k = k.repeat_interleave(self.n_head // self.n_kv_head, dim=1)
+            v = v.repeat_interleave(self.n_head // self.n_kv_head, dim=1)
 
         if self.use_flash:
             # PyTorch's fused kernel: identical result to the manual branch, but never materializes
@@ -113,6 +169,26 @@ class MLP(nn.Module):
         return self.dropout(self.c_proj(F.gelu(self.c_fc(x), approximate="tanh")))
 
 
+class SwiGLU(nn.Module):
+    """Gated MLP (Llama, Mistral, Qwen...): out = W_down( SiLU(W_gate x) * (W_up x) ).
+
+    The gate branch decides, per hidden unit, how much of the "up" branch passes through, which is more
+    expressive than a plain activation. It has 3 weight matrices instead of 2, so the hidden size is 8/3·C
+    instead of 4·C to keep the parameter count (and compute) the same as the GELU MLP.
+    """
+
+    def __init__(self, cfg):
+        super().__init__()
+        hidden = 8 * math.ceil(8 * cfg.n_embd / 3 / 8)  # ~8/3·C, rounded up to a multiple of 8
+        self.c_fc = nn.Linear(cfg.n_embd, 2 * hidden, bias=cfg.bias)  # gate and up projections, fused
+        self.c_proj = nn.Linear(hidden, cfg.n_embd, bias=cfg.bias)
+        self.dropout = nn.Dropout(cfg.dropout)
+
+    def forward(self, x):
+        gate, up = self.c_fc(x).chunk(2, dim=-1)
+        return self.dropout(self.c_proj(F.silu(gate) * up))
+
+
 class Block(nn.Module):
     """One transformer layer, *pre-norm* style: normalize -> sublayer -> add back (residual).
 
@@ -124,13 +200,13 @@ class Block(nn.Module):
 
     def __init__(self, cfg):
         super().__init__()
-        self.ln_1 = nn.LayerNorm(cfg.n_embd, bias=cfg.bias)
+        self.ln_1 = make_norm(cfg)
         self.attn = CausalSelfAttention(cfg)
-        self.ln_2 = nn.LayerNorm(cfg.n_embd, bias=cfg.bias)
-        self.mlp = MLP(cfg)
+        self.ln_2 = make_norm(cfg)
+        self.mlp = SwiGLU(cfg) if cfg.mlp == "swiglu" else MLP(cfg)
 
-    def forward(self, x):
-        x = x + self.attn(self.ln_1(x))
+    def forward(self, x, rope=None):
+        x = x + self.attn(self.ln_1(x), rope)
         x = x + self.mlp(self.ln_2(x))
         return x
 
@@ -139,15 +215,15 @@ class GPT(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        self.transformer = nn.ModuleDict(
-            dict(
-                wte=nn.Embedding(cfg.vocab_size, cfg.n_embd),  # token embedding: ID -> vector
-                wpe=nn.Embedding(cfg.block_size, cfg.n_embd),  # learned position embedding: 0..T-1 -> vector
-                drop=nn.Dropout(cfg.dropout),
-                h=nn.ModuleList(Block(cfg) for _ in range(cfg.n_layer)),
-                ln_f=nn.LayerNorm(cfg.n_embd, bias=cfg.bias),
-            )
+        layers = dict(
+            wte=nn.Embedding(cfg.vocab_size, cfg.n_embd),  # token embedding: ID -> vector
+            drop=nn.Dropout(cfg.dropout),
+            h=nn.ModuleList(Block(cfg) for _ in range(cfg.n_layer)),
+            ln_f=make_norm(cfg),
         )
+        if cfg.pos_emb == "learned":
+            layers["wpe"] = nn.Embedding(cfg.block_size, cfg.n_embd)  # learned position embedding: 0..T-1 -> vector
+        self.transformer = nn.ModuleDict(layers)
         self.lm_head = nn.Linear(cfg.n_embd, cfg.vocab_size, bias=False)
         # Weight tying: the input embedding (ID -> vector) and output layer (vector -> score per ID) share
         # one matrix. Both encode "what each token means", so sharing saves V*C params (38M at 124M scale)
@@ -161,6 +237,30 @@ class GPT(nn.Module):
         for name, p in self.named_parameters():
             if name.endswith("c_proj.weight"):
                 nn.init.normal_(p, mean=0.0, std=0.02 / math.sqrt(2 * cfg.n_layer))
+
+    @classmethod
+    def from_pretrained(cls, name="gpt2"):
+        """Load OpenAI's released GPT-2 weights (via Hugging Face) into OUR model class.
+
+        If our implementation is right, it must reproduce GPT-2's outputs exactly (tested in test_eval.py).
+        OpenAI's code stored the four big matmul weights as "Conv1D" (shape in x out), while nn.Linear stores
+        (out x in), so those get transposed. Everything else maps 1:1 because we used the same names.
+        """
+        from transformers import GPT2LMHeadModel
+
+        n_layer, n_head, n_embd = {"gpt2": (12, 12, 768), "gpt2-medium": (24, 16, 1024),
+                                   "gpt2-large": (36, 20, 1280), "gpt2-xl": (48, 25, 1600)}[name]
+        model = cls(GPTConfig(vocab_size=50257, block_size=1024, n_layer=n_layer, n_head=n_head, n_embd=n_embd))
+        theirs = GPT2LMHeadModel.from_pretrained(name).state_dict()
+        transposed = ("attn.c_attn.weight", "attn.c_proj.weight", "mlp.c_fc.weight", "mlp.c_proj.weight")
+        with torch.no_grad():
+            for k, v in model.state_dict().items():
+                if k == "lm_head.weight":
+                    continue  # tied to transformer.wte.weight, already copied
+                src = theirs[k].t() if k.endswith(transposed) else theirs[k]
+                assert src.shape == v.shape, (k, src.shape, v.shape)
+                v.copy_(src)
+        return model
 
     @staticmethod
     def _init_weights(m):
@@ -176,7 +276,9 @@ class GPT(nn.Module):
         since it doesn't scale with depth/width the way the rest does.
         """
         n = sum(p.numel() for p in self.parameters())
-        return n - self.transformer.wpe.weight.numel() if non_embedding else n
+        if non_embedding and "wpe" in self.transformer:
+            n -= self.transformer.wpe.weight.numel()
+        return n
 
     def flops_per_token(self, T):
         """Training FLOPs per token (forward + backward), from the PaLM paper's appendix B.
@@ -191,10 +293,15 @@ class GPT(nn.Module):
         """idx: (B,T) token IDs. targets: optional (B,T) next-token IDs; -100 = ignore that position."""
         B, T = idx.shape
         assert T <= self.cfg.block_size, f"sequence length {T} > block_size {self.cfg.block_size}"
-        pos = torch.arange(T, device=idx.device)
-        x = self.transformer.drop(self.transformer.wte(idx) + self.transformer.wpe(pos))  # (B,T,C)
+        x = self.transformer.wte(idx)  # (B,T,C)
+        rope = None
+        if self.cfg.pos_emb == "rope":
+            rope = rope_cos_sin(T, self.cfg.n_embd // self.cfg.n_head, device=idx.device)
+        else:
+            x = x + self.transformer.wpe(torch.arange(T, device=idx.device))
+        x = self.transformer.drop(x)
         for block in self.transformer.h:
-            x = block(x)
+            x = block(x, rope)
         logits = self.lm_head(self.transformer.ln_f(x))  # (B,T,V)
 
         loss = None
