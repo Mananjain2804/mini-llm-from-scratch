@@ -28,6 +28,26 @@ space, newline). It's easy to understand but makes sequences long (one ID per le
 *subword* tokenizers (BPE, M1.1) where frequent chunks like `" the"` or `"ing"` are a single token.
 `encode` = text → IDs, `decode` = IDs → text; the basic correctness test is `decode(encode(x)) == x`.
 
+## Byte-Pair Encoding, BPE (M1.1, `tokenizer/bpe.py`)
+A subword tokenizer that is *learned from data*. Start with the 256 possible bytes as the vocabulary (UTF-8
+bytes, so any language or emoji works and nothing is ever "unknown"). Count every adjacent pair of tokens in
+the training text, merge the most frequent pair into a new token, and repeat until the vocabulary is the size
+you want. On Shakespeare the first merges are `" t"`, `"he"`, `" a"`, … and by merge 11 `" the"` is a single token.
+Common words end up as one token; rare words are spelled with a few pieces.
+Why bother: the same text becomes ~3× fewer tokens than character-level (GPT-2: 3.09 chars/token on
+Shakespeare), so the model sees 3× more text in the same context window and training costs 3× less per character.
+To *encode*, split the text, then in each chunk keep merging the adjacent pair that was learned earliest.
+
+## Pre-tokenization (M1.1, GPT-2 split regex)
+Before BPE, text is cut into chunks with a regex: words with their leading space (`" world"`), numbers,
+punctuation runs, whitespace. Merges never cross chunk boundaries, which stops the tokenizer from learning
+junk tokens like `"dog."` or `"the cat"` that glue unrelated things together.
+
+## Vocab size 50257 → 50304 (M1.1/M1.3)
+GPT-2's vocabulary is 256 bytes + 50,000 merges + 1 special `<|endoftext|>` = 50,257. We round the model's
+embedding table up to 50,304 (a multiple of 64): GPU matrix kernels run noticeably faster on "nice" sizes.
+The 47 extra rows are never the target, so the model learns to give them ~0 probability.
+
 ## Train / validation split (M0.2, `scripts/prepare_shakespeare.py`)
 We hold back 10% of the data (*validation set*) and never train on it. Training loss tells you how well
 the model fits text it has seen; validation loss tells you how well it handles *new* text, which is what we

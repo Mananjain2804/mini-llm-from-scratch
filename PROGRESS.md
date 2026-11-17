@@ -9,8 +9,8 @@
 | M0.3 Bigram baseline | ✅ Done (2026-11-18) | val 4.1744 → **2.4894** in 3000 iters (~10 s CPU); letter-like samples; `pytest` 5 passed |
 | M0.4 GPT model | ✅ Done (2026-11-18) | shapes, causal mask (manual + flash), flash==manual, single-batch overfit (<0.05), sampling filters: 6 tests pass. GPT-2 config w/ vocab 50257 = **124,439,808 params** (matches GPT-2 124M exactly) |
 | M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. GPU run of `char_shakespeare.yaml` (target < 1.6) pending — needs Colab |
-| M1.1 BPE tokenizer | ⏳ Next | |
-| M1.2 FineWeb-Edu pipeline | — | |
+| M1.1 BPE tokenizer | ✅ Done (2026-11-18) | 256 merges on Shakespeare in 7.9 s; merges `' t','he',' a',…,' the'(#11)…'self',' king'`; val round-trip OK; 1.88 chars/token (vs GPT-2's 3.09); **our encoder + GPT-2 merges == tiktoken** token-for-token (incl. Hindi, emoji); `pytest` 16 passed |
+| M1.2 FineWeb-Edu pipeline | ⏳ Next | |
 | M1.3 GPT-2 124M | — | |
 | M1.4 Ablations | — | |
 | M1.5 Evaluation | — | |
@@ -45,6 +45,10 @@
   on resume. Async prefetch can come later if the GPU is ever waiting on data.
 - **M0.5:** `estimate_loss` lives in `train.py`; `bigram.py` imports it (removed its copy). The `sample.py` test lives
   in `tests/test_train_smoke.py` (it reuses the checkpoint that test trains) instead of a separate `test_sample.py`.
+- **M1.1:** Own BPE encodes with a bytes→rank table (tiktoken's algorithm), so the *same* encoder can load GPT-2's
+  real ranks via `BPETokenizer.from_tiktoken("gpt2")`; matching tiktoken's IDs exactly is the correctness test.
+  Training dedups identical chunks (count once × frequency) to stay fast in pure Python. No special tokens in our
+  BPE (training uses tiktoken, which handles `<|endoftext|>`). `regex` added to requirements (imported directly).
 - **2026-11-18:** User asked to run straight through to the end of Phase 1 without per-milestone approval,
   stopping only if something breaks, leaves the plan, or is unexpected.
 
