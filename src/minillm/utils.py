@@ -1,10 +1,8 @@
-"""Shared helpers used by every script: config loading, seeding, device detection, logging.
-
-Checkpoint save/resume helpers get added here in M0.5, when the training loop needs them.
-"""
+"""Shared helpers used by every script: config loading, seeding, device detection, logging, checkpoints."""
 
 import ast
 import logging
+import os
 import random
 import sys
 from pathlib import Path
@@ -83,3 +81,40 @@ def get_logger(log_file=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s",
                         datefmt="%H:%M:%S", handlers=handlers, force=True)
     return logging.getLogger("minillm")
+
+
+def get_rng_state():
+    """Snapshot every RNG, so a resumed run continues with the exact same random stream (batches, dropout)."""
+    return {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+    }
+
+
+def set_rng_state(state):
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch"])
+    if state["cuda"] is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(state["cuda"])
+
+
+def save_checkpoint(path, state):
+    """Save atomically: write a temp file, then rename over the old checkpoint.
+
+    Cheap cloud GPUs get preempted (killed) without warning. If that happens mid-save, a plain
+    torch.save would leave a half-written, unloadable file — losing the whole run. os.replace is
+    atomic: the checkpoint on disk is always either the complete old one or the complete new one.
+    """
+    path = Path(path)
+    tmp = path.with_suffix(".tmp")
+    torch.save(state, tmp)
+    os.replace(tmp, path)
+
+
+def load_checkpoint(path):
+    # weights_only=False: our checkpoints also hold config + RNG states (plain Python/NumPy objects).
+    # That uses pickle, which can run code — only load checkpoints you created yourself.
+    return torch.load(path, map_location="cpu", weights_only=False)

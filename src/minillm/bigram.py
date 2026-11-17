@@ -17,6 +17,7 @@ import torch.nn.functional as F
 
 from minillm.data import get_batch, load_split
 from minillm.tokenizer.char_tokenizer import CharTokenizer
+from minillm.train import estimate_loss
 from minillm.utils import get_device, get_logger, load_config, set_seed
 
 DEFAULTS = dict(
@@ -57,18 +58,6 @@ class BigramLM(nn.Module):
             probs = F.softmax(logits[:, -1], dim=-1)  # scores -> probabilities that sum to 1
             idx = torch.cat([idx, torch.multinomial(probs, 1)], dim=1)  # sample, don't just take the max
         return idx
-
-
-@torch.no_grad()
-def estimate_loss(model, splits, batch_size, block_size, eval_iters, device):
-    """Average loss over `eval_iters` random batches per split — one batch alone is too noisy to compare runs."""
-    model.eval()
-    out = {}
-    for name, data in splits.items():
-        losses = [model(*get_batch(data, batch_size, block_size, device))[1].item() for _ in range(eval_iters)]
-        out[name] = sum(losses) / len(losses)
-    model.train()
-    return out
 
 
 def main(argv=None):

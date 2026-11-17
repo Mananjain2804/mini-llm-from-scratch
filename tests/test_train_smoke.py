@@ -1,0 +1,59 @@
+import math
+
+import numpy as np
+import torch
+
+from minillm import sample, train
+from minillm.tokenizer.char_tokenizer import CharTokenizer
+from minillm.utils import load_checkpoint
+
+TEXT = "To be, or not to be, that is the question:\nWhether 'tis nobler in the mind to suffer\n" * 200
+
+
+def make_data(d):
+    tok = CharTokenizer.from_text(TEXT)
+    ids = np.array(tok.encode(TEXT), dtype=np.uint16)
+    n = int(0.9 * len(ids))
+    ids[:n].tofile(d / "train.bin")
+    ids[n:].tofile(d / "val.bin")
+    tok.save(d / "meta.json")
+    return tok.vocab_size
+
+
+def args(tmp_path, out, **kw):
+    base = dict(data_dir=str(tmp_path), out_dir=str(tmp_path / out), vocab_size=make_data(tmp_path),
+                block_size=32, n_layer=2, n_head=2, n_embd=32, batch_size=8, eval_iters=4, sample_len=20,
+                log_interval=3, device="cpu")
+    return ["configs/tiny_test.yaml"] + [f"--{k}={v!r}" if isinstance(v, str) else f"--{k}={v}"
+                                         for k, v in {**base, **kw}.items()]
+
+
+def test_training_reduces_loss_and_sampling_works(tmp_path):
+    losses = train.main(args(tmp_path, "run", max_iters=150, eval_interval=150, lr_decay_iters=150))
+    assert losses["val"] < 2.0, losses  # starts at ~ln(vocab) ~ 3.2; reaches ~1.55 in 150 steps
+    ck = tmp_path / "run" / "ckpt.pt"
+    out = sample.main([f"--ckpt={str(ck)!r}", "--prompt='To be'", "--max_new_tokens=30", "--device='cpu'"])
+    assert out[0].startswith("To be") and len(out[0]) == len("To be") + 30
+
+
+def test_resume_matches_uninterrupted_run_exactly(tmp_path):
+    common = dict(lr_decay_iters=12, warmup_iters=2, eval_interval=6, dropout=0.1)  # dropout -> RNG matters
+    train.main(args(tmp_path, "straight", max_iters=12, **common))
+    train.main(args(tmp_path, "resumed", max_iters=6, **common))  # "preempted" at step 6
+    train.main(args(tmp_path, "resumed", max_iters=12, resume=True, **common))
+
+    a = load_checkpoint(tmp_path / "straight" / "ckpt.pt")
+    b = load_checkpoint(tmp_path / "resumed" / "ckpt.pt")
+    assert a["step"] == b["step"] == 12
+    for k in a["model"]:
+        assert torch.equal(a["model"][k], b["model"][k]), k
+    assert math.isclose(a["val_loss"], b["val_loss"])
+
+
+def test_lr_schedule_shape():
+    cfg = dict(warmup_iters=10, lr_decay_iters=100, lr=1.0, min_lr=0.1)
+    assert math.isclose(train.get_lr(0, cfg), 0.1)  # warmup starts small
+    assert math.isclose(train.get_lr(9, cfg), 1.0)  # reaches peak at end of warmup
+    assert math.isclose(train.get_lr(10, cfg), 1.0)  # cosine starts at peak
+    assert math.isclose(train.get_lr(55, cfg), 0.55)  # halfway: midpoint of lr and min_lr
+    assert math.isclose(train.get_lr(100, cfg), 0.1) and math.isclose(train.get_lr(500, cfg), 0.1)

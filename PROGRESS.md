@@ -8,7 +8,12 @@
 | M0.2 Char tokenizer + Shakespeare | ✅ Done (2026-11-18) | round-trip on full 1.1M-char corpus OK; vocab 65; train 1,003,854 / val 111,540 tokens; `pytest` 3 passed |
 | M0.3 Bigram baseline | ✅ Done (2026-11-18) | val 4.1744 → **2.4894** in 3000 iters (~10 s CPU); letter-like samples; `pytest` 5 passed |
 | M0.4 GPT model | ✅ Done (2026-11-18) | shapes, causal mask (manual + flash), flash==manual, single-batch overfit (<0.05), sampling filters: 6 tests pass. GPT-2 config w/ vocab 50257 = **124,439,808 params** (matches GPT-2 124M exactly) |
-| M0.5 Training loop | ⏳ Next | |
+| M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. GPU run of `char_shakespeare.yaml` (target < 1.6) pending — needs Colab |
+| M1.1 BPE tokenizer | ⏳ Next | |
+| M1.2 FineWeb-Edu pipeline | — | |
+| M1.3 GPT-2 124M | — | |
+| M1.4 Ablations | — | |
+| M1.5 Evaluation | — | |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -32,6 +37,14 @@
 - **M0.4:** Parameter names mirror OpenAI GPT-2 (`transformer.wte`, `h.N.attn.c_attn`, ...) and math matches it
   (tanh-GELU, LayerNorm eps 1e-5, fused QKV) so M1.5 can load GPT-2 weights directly. Causal mask is built per
   forward pass (no T×T buffer stored per layer). `generate(temperature=0)` = greedy.
+- **M0.5:** Mixed precision is `dtype: auto` → bf16 on Ampere+ GPUs, **fp16 + GradScaler on older GPUs (T4)**,
+  fp32 on CPU. Plan only says bf16/fp32; fp16 was added because free Colab/Kaggle give T4s, which have no fast bf16.
+- **M0.5:** Checkpoint = latest only (`out_dir/ckpt.pt`), saved atomically at every eval, includes RNG states.
+  `--resume=True` with no checkpoint starts fresh, so one command works for first start *and* restart after preemption.
+- **M0.5:** Batches are fetched synchronously inside the micro-step loop (no prefetch) so RNG order is identical
+  on resume. Async prefetch can come later if the GPU is ever waiting on data.
+- **M0.5:** `estimate_loss` lives in `train.py`; `bigram.py` imports it (removed its copy). The `sample.py` test lives
+  in `tests/test_train_smoke.py` (it reuses the checkpoint that test trains) instead of a separate `test_sample.py`.
 - **2026-11-18:** User asked to run straight through to the end of Phase 1 without per-milestone approval,
   stopping only if something breaks, leaves the plan, or is unexpected.
 

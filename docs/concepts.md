@@ -122,6 +122,44 @@ During training, randomly zero a fraction of activations so the network can't re
 defense against overfitting small datasets. Disabled at eval time (`model.eval()`). Big pretraining runs on
 huge data use 0.
 
+## AdamW & weight decay (M0.5, `train.configure_optimizer`)
+Plain gradient descent uses one step size for every parameter. *Adam* keeps a running average of each
+parameter's gradient (momentum, `beta1`) and of its squared gradient (`beta2`), and divides one by the square
+root of the other. Parameters with consistently small gradients get relatively bigger steps, noisy ones smaller.
+*Weight decay* shrinks every weight slightly toward 0 each step, a regularizer that prefers simpler
+solutions. *AdamW* applies the decay directly to the weights rather than mixing it into the gradient
+(which Adam's rescaling would distort). We decay only 2-D weight matrices and embeddings, not biases or
+LayerNorm gains: those just shift and scale, and pulling them to 0 hurts.
+
+## Learning-rate schedule: warmup + cosine decay (M0.5, `train.get_lr`)
+*Warmup:* at the start the weights are random, gradients are large and erratic, and Adam's statistics are
+empty, so a full-size LR can blow the model up. We ramp linearly from ~0 to the peak over `warmup_iters`.
+*Cosine decay:* then lower the LR smoothly along half a cosine wave down to `min_lr`. Large steps early make
+fast progress; small steps late let the model settle into a minimum instead of bouncing around it.
+
+## Gradient accumulation (M0.5)
+Large batches give smoother gradients but may not fit in GPU memory. Run several small *micro-batches*, let
+their gradients add up in `.grad`, and step the optimizer once. Dividing each micro-loss by the number of
+micro-batches makes the result identical to one big batch. The 124M model uses this to get ~0.5M tokens per step.
+
+## Gradient clipping (M0.5)
+If the total gradient norm (the length of the giant vector of all gradients) exceeds 1.0, scale it down to 1.0.
+A rare bad batch can produce a huge gradient; clipping keeps one such step from wrecking the model. Watching
+the logged `norm` is also a good health check: steadily rising norms or spikes signal instability.
+
+## Mixed precision: bf16 / fp16 autocast (M0.5, `train.pick_dtype`)
+GPUs do 16-bit math much faster than 32-bit and it uses half the memory. *Autocast* runs matmuls in 16-bit
+while keeping sensitive operations (softmax, losses, weight updates) in fp32. **bf16** has fp32's range, so it
+just works (A100/L4/RTX 30xx+). **fp16** (T4 on free Colab/Kaggle) has a small range, so tiny gradients can
+round to 0. A *GradScaler* multiplies the loss up before backward and divides the gradients back down
+afterwards. On CPU we stay in fp32.
+
+## Checkpointing & exact resume (M0.5)
+Every `eval_interval` steps we save model weights, optimizer state (Adam's running averages), GradScaler
+state, the step number, the config and **all RNG states**. Restoring all of that makes a resumed run produce
+*bit-identical* weights to one that was never interrupted, and we test exactly that. Saves are atomic (write a
+temp file, then rename) so a preempted cloud GPU can never leave a half-written checkpoint.
+
 ## Temperature, top-k, top-p (M0.4, `generate`)
 Knobs for sampling. *Temperature* divides logits: < 1 sharpens toward likely tokens, > 1 flattens, 0 = greedy.
 *Top-k* samples only from the k most likely tokens. *Top-p (nucleus)* samples from the smallest set whose

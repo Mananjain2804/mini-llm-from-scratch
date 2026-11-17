@@ -1,0 +1,41 @@
+# ~10.7M-param char-level GPT on Shakespeare. Meant for a GPU (Colab/Kaggle T4: ~15-20 min).
+# Target (M0.5): val loss < 1.6.
+
+out_dir: checkpoints/char_shakespeare
+data_dir: data/shakespeare_char
+tokenizer: char
+
+# model
+vocab_size: 65
+block_size: 256
+n_layer: 6
+n_head: 6
+n_embd: 384
+dropout: 0.2       # small dataset (1M chars) + 10M params -> the model can memorize; dropout fights that
+bias: true
+use_flash: true
+
+# optimization
+batch_size: 64
+grad_accum_steps: 1
+max_iters: 5000
+lr: 1.0e-3
+min_lr: 1.0e-4
+warmup_iters: 100
+lr_decay_iters: 5000
+weight_decay: 0.1
+beta1: 0.9
+beta2: 0.99
+grad_clip: 1.0
+dtype: auto
+
+# logging / eval / checkpointing
+log_interval: 50
+eval_interval: 250
+eval_iters: 200
+sample_len: 300
+resume: false
+wandb: false
+wandb_project: minillm
+seed: 1337
+device: auto
