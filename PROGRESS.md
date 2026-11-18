@@ -123,6 +123,12 @@
   GitHub clone. SFT/DPO now skip examples longer than the model's context (they would have crashed on a base model
   with block_size < 1024). All notebook commands dry-run on CPU with a tiny model (stop/resume, SFT, DPO, eval, sample);
   the GPU-only parts (CUDA, fp16 on T4, `torch.compile`, NCCL) are still untested until the first Kaggle/Colab run.
+- **2026-11-18, Kaggle via CLI (user's choice):** code uploaded as a private dataset, notebook pushed with
+  `kaggle kernels push --accelerator NvidiaTeslaT4` (= GPU T4 x2). The first account's runs got no GPU and no internet
+  (CPU image) despite correct settings and phone verification, so the user switched to a second Kaggle account, where it
+  worked immediately. **Session 1 is running there:** torch 2.11 + CUDA 13.0, 2× Tesla T4; GPU smoke test passed
+  (DDP on 2 GPUs, fp16 + GradScaler, `torch.compile`): the first time the GPU code path ran on real GPUs.
+  Details and CLI gotchas: `docs/kaggle.md`.
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
