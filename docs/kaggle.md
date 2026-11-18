@@ -45,4 +45,8 @@ kaggle kernels output <user>/minillm-gpt2-124m -p <out> --file-pattern "log\.csv
   returns nothing until the run ends. The live log is **capped at ~1 MB**: session 1's data-prep progress bar filled it,
   so training lines weren't visible live. The real record is `log.csv` / `train.log` in the output, downloadable when
   the session ends: `kaggle kernels output <user>/<kernel> -p <dir> --file-pattern "log\.csv|train\.log"`.
+- **Sign-in for long runs:** the browser sign-in (`kaggle auth login`) stopped working after ~3 h ("Authentication
+  required" / "Permission 'kernels.get' was denied") and didn't renew itself. For unattended overnight watching use an
+  API token from kaggle.com/settings/api saved as `~/.kaggle/access_token` (paste it into a hidden prompt, never into
+  a chat or a commit). The Kaggle run itself is unaffected when the laptop loses access.
 - Measured on Kaggle (2× T4): FineWeb-Edu prep ~2.9M tokens/s (2.5B tokens in ~15 min, not hours).
