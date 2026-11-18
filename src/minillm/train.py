@@ -232,7 +232,7 @@ def main(argv=None):
         return losses
 
     losses = evaluate(0) if master and start_step == 0 else None
-    t_last = time.time()
+    t_last = t_start = time.time()
     for step in range(start_step, cfg["max_iters"]):
         lr = get_lr(step, cfg)
         for group in opt.param_groups:
@@ -280,7 +280,16 @@ def main(argv=None):
                             tokens_per_sec=tps, mfu=mfu if mfu else ""))
             t_last = time.time()
 
-        if master and (done % cfg["eval_interval"] == 0 or done == cfg["max_iters"]):
+        # Wall-clock budget (Kaggle kills a session at 12 h): save and stop cleanly, then resume in the next session.
+        # Rank 0 decides and broadcasts, so all GPUs stop at the same step (a rank left waiting would hang).
+        stop = False
+        if cfg.get("max_hours"):
+            flag = torch.tensor(float(time.time() - t_start > cfg["max_hours"] * 3600), device=device)
+            if ddp:
+                dist.broadcast(flag, 0)
+            stop = bool(flag.item())
+
+        if master and (done % cfg["eval_interval"] == 0 or done == cfg["max_iters"] or stop):
             losses = evaluate(done)
             # Saved AFTER eval + sampling, so the stored RNG state is exactly what the next step would use.
             save_checkpoint(ckpt_path, {
@@ -290,6 +299,10 @@ def main(argv=None):
             })
             log.info(f"saved {ckpt_path}")
             t_last = time.time()  # don't count eval time in tokens/sec
+        if stop:
+            log.info(f"max_hours={cfg['max_hours']} reached at step {done}: checkpoint saved, stopping. "
+                     "Run the same command with --resume=True to continue.")
+            break
 
     if master:
         csv_file.close()

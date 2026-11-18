@@ -47,6 +47,7 @@ eval_interval: 250       # ~131M tokens; also how often a checkpoint is saved (p
 eval_iters: 20           # 20 x 16 x 1024 = 328k val tokens per estimate
 sample_len: 64
 resume: true             # continue from out_dir/ckpt.pt if it exists -> rerun the same command after preemption
+max_hours: 0             # >0: save + stop after this many hours (Kaggle sessions die at 12 h: use ~11). 0 = no limit
 wandb: false
 wandb_project: minillm
 seed: 1337

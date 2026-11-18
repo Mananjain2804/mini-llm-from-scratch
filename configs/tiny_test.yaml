@@ -42,3 +42,4 @@ wandb: false
 wandb_project: minillm
 seed: 1337
 device: auto
+max_hours: 0             # >0: save + stop after this many hours (see gpt2_124m.yaml)

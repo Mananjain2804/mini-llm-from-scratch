@@ -116,8 +116,16 @@
 - **M2.4:** `gradio==6.32.0` added (plan-specified). The demo binds to 127.0.0.1 only, no public share link, Gradio
   analytics off. No KV cache yet: each new token re-reads the whole conversation (~10 s per short answer on CPU).
   KV cache + streaming belong to Phase 4 (deploy). Colab notebook gained Part C (SFT + DPO on the GPU + SFT-vs-DPO samples).
+- **2026-11-18, GPU route (user decision): free Kaggle/Colab.** Added `notebooks/kaggle_train_124m.ipynb` (2× T4 DDP,
+  2.5B tokens over ~2 sessions; data + checkpoint carried between sessions as the notebook's output, since Kaggle has no
+  Drive) and `max_hours` in `train.py` (save + stop cleanly before Kaggle's 12 h limit; rank 0 decides and broadcasts so
+  DDP ranks stop on the same step; tested incl. the 2-process path). Code reaches Kaggle/Colab as a zip instead of a
+  GitHub clone. SFT/DPO now skip examples longer than the model's context (they would have crashed on a base model
+  with block_size < 1024). All notebook commands dry-run on CPU with a tiny model (stop/resume, SFT, DPO, eval, sample);
+  the GPU-only parts (CUDA, fp16 on T4, `torch.compile`, NCCL) are still untested until the first Kaggle/Colab run.
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
-- **GPU runs pending (user):** `char_shakespeare.yaml` (M0.5 target val < 1.6) and GPT-2 124M (M1.3 target val ≈ 3.3).
-  Needs the repo on GitHub (or Drive) for the Colab notebook.
+- **GPU runs pending (user), free route chosen:** `notebooks/kaggle_train_124m.ipynb` for the 124M run (2.5B tokens,
+  target val ~3.5 at that size; ≈3.3 needs the 10B run) and Phase 2 on our own base; Colab Part A for the char model
+  (M0.5 target val < 1.6). The code goes up as `minillm_code.zip` (`git archive`), no GitHub push needed.

@@ -83,6 +83,11 @@ def test_gpt2_124m_config_smoke_on_cpu(tmp_path):
     ck = load_checkpoint(tmp_path / "out" / "ckpt.pt")
     assert ck["loader"]["pos"] > 0  # sequential loader position is checkpointed
 
+    # Wall-clock budget (Kaggle's 12 h sessions): an exhausted budget saves after the next step and stops.
+    over.update(max_iters=60, lr_decay_iters=60, resume=True, max_hours=1e-9)
+    train.main(["configs/gpt2_124m.yaml"] + [f"--{k}={v}" for k, v in over.items()])
+    assert load_checkpoint(tmp_path / "out" / "ckpt.pt")["step"] == 31
+
 
 def _ddp_worker(rank, world, argv, port):
     # What `torchrun` would set. (torchrun itself can't start on Windows: this PyTorch build lacks libuv.)
@@ -94,7 +99,8 @@ def _ddp_worker(rank, world, argv, port):
 def test_ddp_two_processes_match_single_process(tmp_path):
     """2 CPU processes x accum 2 must give the same weights as 1 process x accum 4 (same data, gradients averaged)."""
     common = dict(data_order="sequential", max_iters=6, lr_decay_iters=6, warmup_iters=2, eval_interval=6,
-                  grad_accum_steps=4, dropout=0.0, sample_len=0, log_interval=3)
+                  grad_accum_steps=4, dropout=0.0, sample_len=0, log_interval=3,
+                  max_hours=100)  # never reached, but exercises the per-step stop broadcast across ranks
     train.main(args(tmp_path, "single", **common))
     ddp_argv = args(tmp_path, "ddp", **common)
     port = 29500 + os.getpid() % 1000

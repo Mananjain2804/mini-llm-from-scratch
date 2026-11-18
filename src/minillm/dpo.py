@@ -98,6 +98,12 @@ def main(argv=None):
     assert stage == ("dpo" if resume else "sft"), f"expected an {'dpo' if resume else 'sft'} model, got {stage}"
     ref, _ = load_chat_model(cfg["init_from"], device)
     ref.eval().requires_grad_(False)  # frozen: only provides log pi_ref
+    fits = lambda pair: max(len(x) for x, _ in pair) <= policy.cfg.block_size  # noqa: E731
+    n_train = len(train)
+    train, val = [p for p in train if fits(p)], [p for p in val if fits(p)]
+    if len(train) < n_train:
+        log.info(f"skipped {n_train - len(train):,} training pairs longer than the model's context "
+                 f"({policy.cfg.block_size} tokens)")
     policy.train()
     opt = configure_optimizer(policy, cfg, device_type)
     bs, accum, beta = cfg["batch_size"], cfg["grad_accum_steps"], cfg["beta"]

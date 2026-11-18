@@ -99,17 +99,18 @@ def main(argv=None):
     scaler = torch.amp.GradScaler(device_type, enabled=(dtype == torch.float16))
 
     enc = get_chat_tokenizer()
-    train, skipped = load_pairs(Path(cfg["data_dir"]) / "train.jsonl", enc, cfg["max_len"])
-    val, _ = load_pairs(Path(cfg["data_dir"]) / "val.jsonl", enc, cfg["max_len"])
-    val = val[: cfg["eval_examples"]] if cfg["eval_examples"] else val
     model, stage = load_chat_model(cfg["init_from"], device)
     assert stage == "base", f"init_from is already a {stage} model; SFT starts from a base model"
+    max_len = min(cfg["max_len"], model.cfg.block_size)  # can't train on more tokens than the model's context
+    train, skipped = load_pairs(Path(cfg["data_dir"]) / "train.jsonl", enc, max_len)
+    val, _ = load_pairs(Path(cfg["data_dir"]) / "val.jsonl", enc, max_len)
+    val = val[: cfg["eval_examples"]] if cfg["eval_examples"] else val
     model.train()
     opt = configure_optimizer(model, cfg, device_type)
     bs, accum = cfg["batch_size"], cfg["grad_accum_steps"]
     n_tok = sum(sum(t != -100 for t in y) for _, y in train)
     log.info(f"base {cfg['init_from']} ({model.num_params():,} params) | train {len(train):,} conversations "
-             f"({skipped} longer than {cfg['max_len']} skipped, {n_tok:,} assistant tokens) | val {len(val)} | "
+             f"({skipped} longer than {max_len} skipped, {n_tok:,} assistant tokens) | val {len(val)} | "
              f"{bs * accum} conversations/step, {cfg['max_iters']} steps = "
              f"{cfg['max_iters'] * bs * accum / len(train):.2f} epochs | {device} {dtype}")
 
