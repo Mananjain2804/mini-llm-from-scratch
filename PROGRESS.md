@@ -8,7 +8,7 @@
 | M0.2 Char tokenizer + Shakespeare | ✅ Done (2026-11-18) | round-trip on full 1.1M-char corpus OK; vocab 65; train 1,003,854 / val 111,540 tokens; `pytest` 3 passed |
 | M0.3 Bigram baseline | ✅ Done (2026-11-18) | val 4.1744 → **2.4894** in 3000 iters (~10 s CPU); letter-like samples; `pytest` 5 passed |
 | M0.4 GPT model | ✅ Done (2026-11-18) | shapes, causal mask (manual + flash), flash==manual, single-batch overfit (<0.05), sampling filters: 6 tests pass. GPT-2 config w/ vocab 50257 = **124,439,808 params** (matches GPT-2 124M exactly) |
-| M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. GPU run of `char_shakespeare.yaml` (target < 1.6) pending — needs Colab |
+| M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. **GPU run (Kaggle T4): val 1.4689** (target < 1.6; nanoGPT reference 1.4697) in 6.6 min, after cutting the config to 2,000 steps (5,000 overfits: val 1.48 → 1.73) |
 | M1.1 BPE tokenizer | ✅ Done (2026-11-18) | 256 merges on Shakespeare in 7.9 s; merges `' t','he',' a',…,' the'(#11)…'self',' king'`; val round-trip OK; 1.88 chars/token (vs GPT-2's 3.09); **our encoder + GPT-2 merges == tiktoken** token-for-token (incl. Hindi, emoji); `pytest` 16 passed |
 | M1.2 FineWeb-Edu pipeline | ✅ Done (2026-11-18) | 50M-token mini version prepared in 76 s: 47,453 docs, ~1,054 tok/doc, train 25M+20M shards, val 5M; loads + decodes correctly; sharded random + sequential (DDP-aware, resumable) loaders tested; `pytest` 19 passed |
 | M1.3 GPT-2 124M | 🟡 Code done, **GPU run pending (user)** (2026-11-18) | `configs/gpt2_124m.yaml`, DDP (`torchrun`), `torch.compile`, bf16/fp16, TF32, tok/s + MFU logging, `notebooks/colab_train_124m.ipynb`, `scripts/run_cloud.sh`. CPU smoke on real FineWeb mini: val 10.85 → 7.34 in 300 steps. DDP verified: 2 CPU procs == 1 proc (atol 1e-5). `pytest` 21 passed |
@@ -132,6 +132,6 @@
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
-- **GPU runs pending (user), free route chosen:** `notebooks/kaggle_train_124m.ipynb` for the 124M run (2.5B tokens,
+- ~~char model GPU run~~ done (E0.5b). **GPU runs pending, free route chosen:** `notebooks/kaggle_train_124m.ipynb` for the 124M run (2.5B tokens,
   target val ~3.5 at that size; ≈3.3 needs the 10B run) and Phase 2 on our own base; Colab Part A for the char model
   (M0.5 target val < 1.6). The code goes up as `minillm_code.zip` (`git archive`), no GitHub push needed.

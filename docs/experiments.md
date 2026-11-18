@@ -141,9 +141,50 @@ default architecture). Caveat: these are 0.8M-param, char-level, 3M-token result
 - **HellaSwag (the plan's benchmark) replaced** by ARC-Easy + LAMBADA after its source was taken down by a DMCA notice
   (user decision, see `docs/data_cards.md`).
 
-### E0.5b — 10.7M char GPT on GPU (M0.5) — *pending, needs a GPU*
-- **Command:** `python -m minillm.train configs/char_shakespeare.yaml` (6 layers, 6 heads, d=384, context 256, dropout 0.2).
-- **Target:** val < 1.6. Too slow for a laptop CPU (~3–5 s/step × 5000 steps). Run it in the Colab notebook (M1.3).
+### E0.5b — 10.7M char GPT on a GPU (M0.5) — ✅ val 1.4689 (target < 1.6)
+- **Where:** Kaggle, 1× Tesla T4, fp16 + GradScaler, `torch.compile`, via `notebooks/kaggle_char_shakespeare.ipynb`
+  (pushed with the Kaggle CLI, `docs/kaggle.md`). `configs/char_shakespeare.yaml`: 6 layers, 6 heads, d=384, context 256,
+  dropout 0.2, 10,770,816 params, batch 64 × 256 = 16,384 tokens/step, AdamW 1e-3 → 1e-4 cosine.
+- **First real-GPU run of our code.** ~143k tok/s on one T4 (MFU ~15.7%: a 10M model is too small to keep a GPU busy).
+
+**Run 1: 5,000 steps** (the original config, nanoGPT's budget). Val bottoms out, then the model memorizes:
+
+| step | 500 | 1000 | 1500 | **2000** | 2500 | 3000 | 4000 | 5000 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| train | 1.5179 | 1.2701 | 1.1447 | 1.0466 | 0.9489 | 0.8496 | 0.6825 | 0.5932 |
+| val | 1.7102 | 1.5328 | 1.4813 | **1.4798** | 1.5035 | 1.5529 | 1.6556 | 1.7332 |
+
+10.7M parameters vs 1M characters of training text: after ~2,000 steps (~33M tokens, ~33 epochs) the train/val gap
+explodes. `train.py` keeps the *latest* checkpoint, so the saved model was the overfit one (val 1.73).
+
+**Run 2: 2,000 steps** (config changed to `max_iters: 2000`, cosine ends where val is best), **6.6 min**:
+
+| step | 0 | 250 | 500 | 750 | 1000 | 1250 | 1500 | 1750 | 2000 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| train | 4.3161 | 1.9570 | 1.5321 | 1.3577 | 1.2609 | 1.1902 | 1.1318 | 1.0927 | 1.0684 |
+| val | 4.3147 | 2.0693 | 1.7217 | 1.5712 | 1.5246 | 1.4891 | 1.4746 | 1.4692 | **1.4689** |
+
+- **Val 1.4689 at the end, target < 1.6 met.** nanoGPT's published best for this exact model is 1.4697: same result.
+  Finishing the LR schedule at 2,000 steps beats run 1's best (1.4798, reached mid-schedule at a still-high LR).
+- **Sample** (`--prompt=ROMEO: --temperature=0.8`):
+  ```
+  ROMEO:
+  All that I will beat a sail of mine eyes,
+  Unless her triumphant her brother use to the friends
+  Hath sworn my father, and I meet thee to thy heart
+  On thy liberty in the neck. Thou mayst very good
+  ...
+  HENRY BOLINGBROKE:
+  Saddle me so, for this not I am near to thee.
+
+  DUKE OF YORK:
+  And I must resolve the duke.
+
+  DUCHESS OF YORK:
+  But when I am so strange?
+  ```
+  Real verse rhythm, archaic forms ("Hath", "thee", "Thou mayst"), real character names from the history plays, and
+  mostly real words; the meaning drifts within a line or two. Compare the bigram (2.49) and tiny CPU model (1.92).
 
 ## Phase 2 — Chat model (SFT + DPO)
 

@@ -49,6 +49,21 @@ and to thou didle det shall son kind all why it
 The dear dath dusight, if do bed heard hard,
 ```
 
+Sample from `configs/char_shakespeare.yaml` on a free Kaggle T4 (val 1.47, 10.7M params, 6.6 min of training):
+```
+ROMEO:
+All that I will beat a sail of mine eyes,
+Unless her triumphant her brother use to the friends
+Hath sworn my father, and I meet thee to thy heart
+On thy liberty in the neck. Thou mayst very good
+...
+DUKE OF YORK:
+And I must resolve the duke.
+
+DUCHESS OF YORK:
+But when I am so strange?
+```
+
 ## Phase 1: GPT-2 124M on FineWeb-Edu
 
 ```bash
