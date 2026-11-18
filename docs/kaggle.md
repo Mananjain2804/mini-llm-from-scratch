@@ -41,5 +41,8 @@ kaggle kernels output <user>/minillm-gpt2-124m -p <out> --file-pattern "log\.csv
   (phone verification). The first account's verification apparently didn't take effect for notebook runs (cause not
   pinned down); a second, phone-verified account worked at once.
   The first cell checks this, so such a run fails in ~15 s and costs no GPU quota.
-- Logs: `kaggle kernels logs -f <user>/<kernel>` streams the live log; without `-f` it can lag several minutes.
+- Logs: `kaggle kernels logs -f <user>/<kernel>` streams the live log (it replays from the start); without `-f` it
+  returns nothing until the run ends. The live log is **capped at ~1 MB**: session 1's data-prep progress bar filled it,
+  so training lines weren't visible live. The real record is `log.csv` / `train.log` in the output, downloadable when
+  the session ends: `kaggle kernels output <user>/<kernel> -p <dir> --file-pattern "log\.csv|train\.log"`.
 - Measured on Kaggle (2× T4): FineWeb-Edu prep ~2.9M tokens/s (2.5B tokens in ~15 min, not hours).
