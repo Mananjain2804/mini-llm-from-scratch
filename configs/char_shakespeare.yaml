@@ -19,11 +19,11 @@ use_flash: true
 # optimization
 batch_size: 64
 grad_accum_steps: 1
-max_iters: 5000
+max_iters: 2000         # val bottoms out at ~2000 steps (1.48), then overfits (1.73 by 5000): E0.5b
 lr: 1.0e-3
 min_lr: 1.0e-4
 warmup_iters: 100
-lr_decay_iters: 5000
+lr_decay_iters: 2000    # cosine ends where val is best
 weight_decay: 0.1
 beta1: 0.9
 beta2: 0.99
