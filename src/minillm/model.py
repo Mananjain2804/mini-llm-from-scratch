@@ -311,8 +311,9 @@ class GPT(nn.Module):
         return logits, loss
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, top_p=None):
-        """Autoregressively append `max_new_tokens` sampled tokens to idx (B,T).
+    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, top_p=None, stop_token=None):
+        """Autoregressively append up to `max_new_tokens` sampled tokens to idx (B,T).
+        stop_token: stop early once every row has just produced it (e.g. <|end|> in chat, M2.1).
 
         temperature: divides the logits. <1 = sharper, safer text; >1 = more random; 0 = always pick the top token.
         top_k:       sample only among the k most likely tokens.
@@ -339,4 +340,6 @@ class GPT(nn.Module):
                     logits = torch.full_like(logits, float("-inf")).scatter(-1, sorted_idx, sorted_logits)
                 next_id = torch.multinomial(F.softmax(logits, dim=-1), num_samples=1)
             idx = torch.cat([idx, next_id], dim=1)
+            if stop_token is not None and (next_id == stop_token).all():
+                break
         return idx

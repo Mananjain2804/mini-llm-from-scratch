@@ -284,3 +284,17 @@ tying would show up as large differences.
 Knobs for sampling. *Temperature* divides logits: < 1 sharpens toward likely tokens, > 1 flattens, 0 = greedy.
 *Top-k* samples only from the k most likely tokens. *Top-p (nucleus)* samples from the smallest set whose
 probabilities add up to p, so it keeps few options when the model is confident and more when it isn't.
+
+## Chat template and special tokens (M2.1, `chat.py`)
+A base model just continues text. To make it hold a conversation, we fine-tune it on conversations written in a
+fixed layout: `<|user|>question<|end|><|assistant|>answer<|end|>`. The role tokens say who is talking; `<|end|>`
+says a turn is over, so at inference we feed `...<|assistant|>` and stop generating as soon as the model writes
+`<|end|>`. The three tokens are new rows in the embedding. They start as the *average* token embedding (a neutral
+starting point) and learn their meaning during fine-tuning. Message text is encoded as plain text, so a user who
+types "<|end|>" can't forge a turn boundary.
+
+## Loss masking (M2.1)
+In fine-tuning we only want the model to learn to write *answers*, not to imitate users. So the loss is computed only
+on assistant tokens (plus their `<|end|>`, so it learns when to stop). Every other position gets target `-100`,
+which `cross_entropy(ignore_index=-100)` skips. Without masking, part of the training signal would go to predicting
+questions, which wastes capacity and can make the model ramble on in the user's voice.

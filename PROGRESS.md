@@ -14,6 +14,7 @@
 | M1.3 GPT-2 124M | 🟡 Code done, **GPU run pending (user)** (2026-11-18) | `configs/gpt2_124m.yaml`, DDP (`torchrun`), `torch.compile`, bf16/fp16, TF32, tok/s + MFU logging, `notebooks/colab_train_124m.ipynb`, `scripts/run_cloud.sh`. CPU smoke on real FineWeb mini: val 10.85 → 7.34 in 300 steps. DDP verified: 2 CPU procs == 1 proc (atol 1e-5). `pytest` 21 passed |
 | M1.4 Ablations | ✅ Done (2026-11-18) | 7 variants × 3 seeds (char-level, CPU, paired). Δ val vs GPT-2 baseline (1.835): **RoPE −0.163**, **SwiGLU −0.098**, **QK-norm −0.065**, RMSNorm −0.001 (noise), GQA +0.016; **RoPE+RMSNorm+SwiGLU −0.259** (val 1.576). Table + conclusions in `docs/experiments.md` |
 | M1.5 Evaluation | ✅ Done (2026-11-18) | `eval.py`: val loss, perplexity, **ARC-Easy + LAMBADA** (replace HellaSwag, DMCA'd). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643**, ARC-Easy **0.4381**, LAMBADA **0.3256** / ppl 40.1 = exactly lm-eval-harness's GPT-2 numbers. Bars for our 124M. `pytest` 32 passed |
+| M2.1 Chat format | ✅ Done (2026-11-18) | `chat.py`: `<|user|>`/`<|assistant|>`/`<|end|>` = IDs 50257-50259; template, loss mask (only assistant text + its `<|end|>` trained; user tokens = -100, tested), `add_chat_tokens` (grows GPT-2's 50,257-row tied embedding, new rows = mean embedding), `generate(stop_token=)`, `reply()`. `pytest` 35 passed |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -90,6 +91,14 @@
   lm-evaluation-harness (`Question: ... Answer:` + choice; LAMBADA = greedy exact match of the last word), so numbers
   are comparable to published ones. acc_norm normalizes per token (harness: per character). One shared scorer
   (`score_continuations`) crops contexts longer than the model's block size from the left.
+- **Phase 2 (2026-11-18):** our own 124M base isn't trained yet (user's GPU run), so SFT/DPO are developed and
+  demonstrated on **OpenAI's GPT-2 124M weights** as a stand-in base (same architecture, loads into our `GPT`). The code
+  takes any base (`--init_from=gpt2` or a checkpoint path); rerun the same commands on our own 124M once it exists.
+  CPU speed for 124M: ~335 train tok/s, ~1,060 forward tok/s, so CPU runs are short demos; full runs belong on a GPU.
+- **M2.1:** Chat tokens use the first free IDs after GPT-2's vocab. Our own models already have those rows (vocab padded
+  to 50,304); GPT-2's embedding is grown to 50,260. Message text is encoded with `encode_ordinary` (typed special-token
+  strings stay text). The `<|assistant|>` role token is masked (we supply it at inference); the `<|end|>` after each
+  reply is trained (the model must learn to stop).
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
