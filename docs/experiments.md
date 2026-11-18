@@ -186,3 +186,53 @@ waiting for its GPU run). Same commands work with `--init_from=checkpoints/gpt2_
   (0% before). *Content* is weak (wrong classifications, repetition, one echo), as the plan expects at 124M,
   especially with 2,400 examples. A full GPU run (`configs/sft.yaml`: ~2 epochs) should cut repetition further.
 - In the local demo (M2.4): "What is the capital of Italy?" → "The capital of Italy is Rome, but it is not a capital."
+
+### E2.3 — DPO on UltraFeedback, starting from E2.2's SFT model, CPU demo (M2.3)
+- **Command:** `python -m minillm.dpo configs/dpo.yaml --init_from=checkpoints/sft_gpt2_cpu/ckpt.pt
+  --out_dir=checkpoints/dpo_gpt2_cpu --batch_size=2 --grad_accum_steps=2 --max_iters=100 --lr=1.0e-5 --min_lr=1.0e-6
+  --warmup_iters=10 --lr_decay_iters=100 --eval_interval=50 --eval_pairs=100 --sample_len=96`
+- 100 steps × 4 pairs = **400 preference pairs** (1.4% of the 29,505 that fit in 512 tokens). beta 0.1, AdamW lr 1e-5 →
+  1e-6 cosine, fp32, laptop CPU. Policy and frozen reference both start from the SFT model.
+- **Stopped at step 50 and resumed** (user request). The step-50 checkpoint predates resume support, so AdamW's moment
+  estimates restarted from zero at step 50 (data order and LR schedule continued exactly). Resume is now exact and tested.
+- Speed: 45 s/step before the stop, 18 s/step after resuming (same settings; probably other load on the machine
+  during the first half, cause not pinned down). ~52 min of training in total.
+
+**Held-out preference pairs** (100 pairs from UltraFeedback test_prefs, never trained on):
+
+| step | val DPO loss | reward accuracy (chosen scored higher) | reward margin (mean r_w − r_l) |
+|---:|---:|---:|---:|
+| 0 (= SFT model) | 0.6931 (= ln 2) | n/a (policy = reference: every pair ties at 0) | +0.0000 |
+| 50 | 0.6227 | 65.0% | +0.2530 |
+| 100 | **0.6140** | **63.0%** | **+0.3019** |
+
+**Held-out instructions** (`python scripts/eval_chat.py gpt2 checkpoints/sft_gpt2_cpu/ckpt.pt
+checkpoints/dpo_gpt2_cpu/ckpt.pt`: first 50 Dolly val prompts, temperature 0.7, max 128 tokens, seed 0):
+
+| model | ended its turn with `<|end|>` | echoes the prompt back | answer length (median / mean tokens) |
+|---|---:|---:|---:|
+| base GPT-2 (+ chat tokens) | 0% | 24% | 128 / 128 |
+| SFT (E2.2) | **82%** | 0% | 21 / 45 |
+| SFT + DPO (E2.3) | 74% | 0% | **40 / 57** |
+
+DPO roughly **doubled the median answer length** and slightly lowered how often the model ends its turn on its own (more
+answers hit the 128-token cap). That's DPO's well-known *length bias*: UltraFeedback's GPT-4 ratings tend to prefer
+longer answers, and DPO learns that. Fixes for a GPU run, if it matters: cap or length-normalize, or filter pairs where
+chosen is much longer than rejected.
+
+Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (step 10) → +0.132 (50) → +0.238 (90).
+
+**Side by side, SFT vs DPO** (same prompts, same sampling seed):
+
+| prompt | SFT (E2.2, = DPO step 0) | after DPO (step 100) |
+|---|---|---|
+| What is the capital of France? | `Paris` | `Paris is the capital of France.` |
+| Explain what a computer is to a five-year-old. | `Computer is a computer, a high-performance computing system, and a computer that performs various tasks such as reading, writing, typing, and drawing. …` | `A computer is a computer designed to hold information, perform various tasks, and run programs.` |
+| Write a short poem about the ocean. | `Write a short poem about the ocean.` (echo) | `The ocean is a very beautiful planet, and for a long time, it was considered to be a desert. …` (answers, not a poem, nonsense facts) |
+| Give me three tips for staying healthy. | `1. Exercise! Exercise helps you to lose weight. Exercise helps to keep you fit. …` (repeats, cut off) | `1. Don't be afraid to take a stand 2. Don't be afraid to take a stand 3. Be open minded …` (off topic, cut off) |
+
+- **Takeaway (M2.3 acceptance: met):** the held-out reward margin rises 0 → +0.25 → +0.30 and the policy picks the
+  higher-rated answer on 63% of unseen pairs, so DPO learned the preference signal. Effect on the samples is
+  stylistic: full-sentence answers ("Paris is the capital of France.") and no echo on these prompts, which matches
+  what UltraFeedback's GPT-4 ratings reward, plus longer answers (length bias, table above). Content is still 124M-level, and 4 prompts with one seed is anecdotal.
+  400 pairs on a CPU is a very small run; `configs/dpo.yaml` (16,000 pairs on a GPU) is the real one.

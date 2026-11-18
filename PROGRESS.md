@@ -16,6 +16,8 @@
 | M1.5 Evaluation | ✅ Done (2026-11-18) | `eval.py`: val loss, perplexity, **ARC-Easy + LAMBADA** (replace HellaSwag, DMCA'd). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643**, ARC-Easy **0.4381**, LAMBADA **0.3256** / ppl 40.1 = exactly lm-eval-harness's GPT-2 numbers. Bars for our 124M. `pytest` 32 passed |
 | M2.1 Chat format | ✅ Done (2026-11-18) | `chat.py`: `<|user|>`/`<|assistant|>`/`<|end|>` = IDs 50257-50259; template, loss mask (only assistant text + its `<|end|>` trained; user tokens = -100, tested), `add_chat_tokens` (grows GPT-2's 50,257-row tied embedding, new rows = mean embedding), `generate(stop_token=)`, `reply()`. `pytest` 35 passed |
 | M2.2 SFT | ✅ Done (2026-11-18) | `sft.py` + `prepare_sft_data.py` (Dolly-15k, CC BY-SA 3.0: 14,515 train / 296 val). CPU demo on GPT-2 124M (0.18 epochs, 36 min): held-out loss 2.95 → **2.63**; on 50 held-out prompts the model ends its turn **82%** of the time (base: 0%), echoes the prompt 0% (base: 24%), median answer 21 tokens (base: always cut at 128). Right format, weak content (expected at 124M). `pytest` 36 passed |
+| M2.3 DPO | ✅ Done (2026-11-18) | `dpo.py` (DPO loss from scratch, frozen reference, resumable) + `prepare_dpo_data.py` (UltraFeedback binarized, MIT: 29,505 train / 964 val pairs <= 512 tokens). CPU demo, 400 pairs on top of E2.2's SFT model: held-out **reward margin 0 → +0.253 → +0.302**, reward accuracy **63%**, val loss 0.693 → 0.614; answers ~2x longer (median 21 → 40 tokens: DPO length bias). SFT-vs-DPO samples in experiments.md (E2.3). `pytest` 40 passed |
+| M2.4 Demo | ✅ Done (2026-11-18) | `python -m minillm.app --ckpt=...` serves a Gradio chat on 127.0.0.1:7860 (local only, analytics off). Verified in a browser: multi-turn chat works end to end |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -104,7 +106,16 @@
   Prep writes readable `{"messages": [...]}` jsonl; `sft.py` tokenizes at load (14k conversations: < 1 s). Batches are padded
   to the longest conversation in the batch; on CPU use `--batch_size=1` with gradient accumulation (no padding waste).
   No resume for SFT/DPO (each run is < 1 GPU-hour). Eval = masked val loss + answers to 4 fixed prompts with the fraction
-  that end with `<|end|>`; the 50-prompt held-out check was run once with a scratch script (numbers in experiments.md).
+  that end with `<|end|>`; the 50-prompt held-out check is `scripts/eval_chat.py` (numbers in experiments.md).
+- **M2.3:** DPO data = UltraFeedback binarized (the plan's suggestion), only the two preference parquet files downloaded
+  (~233 MB, not the full ~650 MB repo). Policy and reference are two copies of the SFT model; reference log-probs are
+  computed per batch (no precomputed cache). Chosen and rejected go through the model in one stacked batch. Eval =
+  DPO loss, reward accuracy and margin on held-out pairs + the SFT sample prompts.
+- **M2.3:** The CPU run was **stopped at step 50 and resumed on request**, which added `--resume=True` to `dpo.py`
+  (checkpoint now holds optimizer state + data order/position; resume == uninterrupted run, bit-identical, tested).
+- **M2.4:** `gradio==6.32.0` added (plan-specified). The demo binds to 127.0.0.1 only, no public share link, Gradio
+  analytics off. No KV cache yet: each new token re-reads the whole conversation (~10 s per short answer on CPU).
+  KV cache + streaming belong to Phase 4 (deploy). Colab notebook gained Part C (SFT + DPO on the GPU + SFT-vs-DPO samples).
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).

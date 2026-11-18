@@ -78,6 +78,19 @@ python -m minillm.eval --models gpt2 checkpoints/gpt2_124m/ckpt.pt
 `gpt2` = OpenAI's weights loaded into *our* model code; `pytest tests/test_eval.py` checks that its logits match
 Hugging Face's GPT-2 (max diff 2.4e-4).
 
+## Phase 2: chat model (SFT + DPO + demo)
+
+```bash
+python scripts/prepare_sft_data.py      # Dolly-15k -> data/sft/ (13 MB)
+python -m minillm.sft configs/sft.yaml --init_from=checkpoints/gpt2_124m/ckpt.pt   # or --init_from=gpt2
+python scripts/prepare_dpo_data.py      # UltraFeedback pairs -> data/dpo/ (~233 MB download)
+python -m minillm.dpo configs/dpo.yaml --init_from=checkpoints/sft/ckpt.pt
+python -m minillm.app --ckpt=checkpoints/dpo/ckpt.pt     # chat UI at http://127.0.0.1:7860
+python scripts/eval_chat.py gpt2 checkpoints/sft/ckpt.pt checkpoints/dpo/ckpt.pt   # held-out check
+```
+The configs are sized for a GPU (Part C of the Colab notebook runs both). CPU demo settings are in
+`docs/experiments.md` (E2.2, E2.3).
+
 ## Layout
 
 ```

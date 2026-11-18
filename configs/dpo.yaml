@@ -1,0 +1,25 @@
+# M2.3 — DPO on UltraFeedback pairs (python scripts/prepare_dpo_data.py first), starting from an SFT checkpoint.
+# Defaults are for a GPU. CPU demo command: docs/experiments.md (E2.3).
+init_from: checkpoints/sft/ckpt.pt   # must be an SFT model (stage "sft"): policy and frozen reference both start here
+data_dir: data/dpo
+out_dir: checkpoints/dpo
+beta: 0.1              # strength of the stay-close-to-reference penalty (smaller = policy may drift further)
+batch_size: 4          # pairs per micro-batch (each pair = 2 sequences)
+grad_accum_steps: 8    # 32 pairs per optimizer step
+max_iters: 500
+lr: 5.0e-6             # much lower than SFT: DPO gradients are strong and it overfits fast
+min_lr: 5.0e-7
+warmup_iters: 25
+lr_decay_iters: 500
+weight_decay: 0.0
+beta1: 0.9
+beta2: 0.95
+grad_clip: 1.0
+eval_interval: 100
+eval_pairs: 200        # held-out pairs scored at each eval; 0 = all
+sample_len: 128
+log_interval: 10
+resume: false          # true = continue from out_dir/ckpt.pt if it exists (else start fresh)
+seed: 1337
+device: auto
+dtype: auto
