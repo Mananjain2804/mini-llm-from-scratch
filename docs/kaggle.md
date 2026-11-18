@@ -38,7 +38,8 @@ kaggle kernels output <user>/minillm-gpt2-124m -p <out> --file-pattern "log\.csv
   `cd` into the folder and use `-p .` (same for `kernels push`).
 - **"GPUs: 0 | internet: False"** in the first cell (and `torch ...+cpu`): Kaggle ran the notebook on its CPU image even
   though `kernel-metadata.json` and the stored settings said GPU + internet. That's the account not being allowed GPUs
-  (phone verification). Re-verifying on the first account didn't change it; a second, verified account worked at once.
+  (phone verification). The first account's verification apparently didn't take effect for notebook runs (cause not
+  pinned down); a second, phone-verified account worked at once.
   The first cell checks this, so such a run fails in ~15 s and costs no GPU quota.
 - Logs: `kaggle kernels logs -f <user>/<kernel>` streams the live log; without `-f` it can lag several minutes.
 - Measured on Kaggle (2× T4): FineWeb-Edu prep ~2.9M tokens/s (2.5B tokens in ~15 min, not hours).
