@@ -1,29 +1,28 @@
-"""M1.5 — Evaluate base models: FineWeb-Edu val loss, perplexity, HellaSwag accuracy.
+"""M1.5 — Evaluate base models: FineWeb-Edu val loss, perplexity, ARC-Easy and LAMBADA accuracy.
 
 Run:  python -m minillm.eval --models gpt2 checkpoints/gpt2_124m/ckpt.pt
-      python -m minillm.eval --models gpt2 --hellaswag 500          (first 500 HellaSwag examples: quicker)
+      python -m minillm.eval --models gpt2 --bench 500      (first 500 examples of each benchmark: quicker)
 
 `gpt2` / `gpt2-medium` / ... = OpenAI's released weights loaded into OUR GPT class (model.from_pretrained);
 anything else is a path to one of our checkpoints (must use the gpt2 tokenizer).
-Prints a markdown results table.
+Prints a markdown results table. Benchmarks download from Hugging Face on first use (~2 MB, cached).
 
 Metrics
   val loss     average next-token cross-entropy on the first --val_tokens tokens of FineWeb-Edu val,
                read sequentially in non-overlapping windows of the model's context length (deterministic).
   perplexity   exp(val loss): "the model is as unsure as if choosing uniformly among this many tokens".
-  HellaSwag    10,042 multiple-choice sentence completions (pick the right 1 of 4 endings). A base model
-               "answers" by scoring each ending's likelihood. acc_norm uses the average per-token loss so long
-               endings aren't penalized. Random = 25%. GPT-2 124M ~ 29-30%, GPT-3 175B ~ 79%, humans ~ 95%.
-               DATA SOURCE ISSUE (2026-11-18): the official file (github.com/rowanz/hellaswag) was removed by a
-               wikiHow DMCA notice (github/dmca 2026-09-14). We don't auto-download it; put a copy you're
-               cleared to use at data/hellaswag/hellaswag_val.jsonl (see docs/data_cards.md).
+  ARC-Easy     2,376 grade-school science questions, 3-5 choices (allenai/ai2_arc, CC BY-SA 4.0). A base model
+               "answers" by scoring each choice as the continuation of "Question: <q> / Answer:"; acc picks the
+               lowest total loss, acc_norm the lowest per-token loss (long answers aren't penalized). Random ~25%; GPT-2 124M ~44%.
+  LAMBADA      5,153 novel passages whose last word needs the whole passage to guess (EleutherAI/lambada_openai,
+               the OpenAI-preprocessed test set GPT-2 was scored on). acc = greedy decoding produces exactly the
+               last word; ppl = exp(mean loss of that word). GPT-2 124M ~33% / ~40 (lm-eval-harness, same setup).
+  (HellaSwag was the plan's benchmark; its source was taken down by a DMCA notice, see docs/data_cards.md.)
 """
 
 import argparse
-import json
 import math
 from contextlib import nullcontext
-from pathlib import Path
 
 import numpy as np
 import tiktoken
@@ -65,35 +64,60 @@ def val_loss(model, data_dir, n_tokens, device, ctx, batch_size=4):
 
 
 @torch.no_grad()
-def hellaswag(model, enc, path, limit, device, ctx):
-    """Returns (acc, acc_norm, n). Each ending is scored by the model's loss on the ending tokens only."""
+def score_continuations(model, ctx_ids, conts, device, ctx):
+    """Score each continuation (token list) after the same context, in one batch.
+    Returns per continuation: (sum of its token losses, its token count, greedy decoding reproduces it exactly)."""
+    T = model.cfg.block_size
+    rows = [(ctx_ids + c)[-T - 1 :] for c in conts]  # keep the last T+1 tokens: inputs = row[:-1], targets = row[1:]
+    L = max(len(r) for r in rows) - 1
+    x = torch.zeros(len(rows), L, dtype=torch.long)
+    y = torch.full((len(rows), L), -100)  # -100 = not scored (context and padding)
+    for i, (r, c) in enumerate(zip(rows, conts)):
+        x[i, : len(r) - 1] = torch.tensor(r[:-1])
+        y[i, len(r) - 1 - len(c) : len(r) - 1] = torch.tensor(c)  # the continuation = the last len(c) targets
+    x, y = x.to(device), y.to(device)
+    with ctx:
+        logits = model(x)[0].float()
+    losses = F.cross_entropy(logits.transpose(1, 2), y, reduction="none")  # 0 where y == -100
+    scored = y != -100
+    greedy = ((logits.argmax(-1) == y) | ~scored).all(1)
+    return losses.sum(1), scored.sum(1), greedy
+
+
+def multiple_choice(model, enc, examples, device, ctx):
+    """examples: iterable of (context, [choices], label). Returns (acc, acc_norm, n)."""
     correct = correct_norm = n = 0
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            if limit and n >= limit:
-                break
-            ex = json.loads(line)
-            ctx_ids = enc.encode(ex["ctx"])
-            rows = [ctx_ids + enc.encode(" " + e) for e in ex["endings"]]  # GPT-2 words start with a space
-            T = max(len(r) for r in rows)
-            tokens = torch.zeros(4, T, dtype=torch.long)
-            mask = torch.zeros(4, T)  # 1 where the token belongs to the ending
-            for i, r in enumerate(rows):
-                tokens[i, : len(r)] = torch.tensor(r)
-                mask[i, len(ctx_ids) : len(r)] = 1
-            tokens, mask = tokens.to(device), mask.to(device)
-            with ctx:
-                logits = model(tokens)[0].float()
-            # Position t predicts token t+1: shift by one, then keep only the ending tokens.
-            losses = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), tokens[:, 1:].reshape(-1),
-                                     reduction="none").view(4, T - 1)
-            m = mask[:, 1:]
-            sum_loss = (losses * m).sum(1)
-            label = int(ex["label"])
-            correct += int(sum_loss.argmin().item() == label)
-            correct_norm += int((sum_loss / m.sum(1)).argmin().item() == label)
-            n += 1
+    for context, choices, label in examples:
+        conts = [enc.encode(" " + c) for c in choices]  # GPT-2 words start with a space
+        loss, count, _ = score_continuations(model, enc.encode(context), conts, device, ctx)
+        correct += int(loss.argmin().item() == label)
+        correct_norm += int((loss / count).argmin().item() == label)
+        n += 1
     return correct / n, correct_norm / n, n
+
+
+def lambada(model, enc, texts, device, ctx):
+    """Predict each passage's last word from the rest. Returns (acc, perplexity of the last word, n)."""
+    hits, nll, n = 0, 0.0, 0
+    for text in texts:
+        context, word = text.rsplit(" ", 1)
+        loss, _, greedy = score_continuations(model, enc.encode(context), [enc.encode(" " + word)], device, ctx)
+        hits += int(greedy.item())
+        nll += loss.item()
+        n += 1
+    return hits / n, math.exp(nll / n), n
+
+
+def load_benchmarks(limit):
+    """(ARC-Easy examples, LAMBADA texts) from Hugging Face. limit = first N of each, 0 = all."""
+    from datasets import load_dataset
+
+    split = f"test[:{limit}]" if limit else "test"
+    arc = [(f"Question: {ex['question']}\nAnswer:", ex["choices"]["text"],
+            ex["choices"]["label"].index(ex["answerKey"]))
+           for ex in load_dataset("allenai/ai2_arc", "ARC-Easy", split=split)]
+    lam = load_dataset("EleutherAI/lambada_openai", "default", split=split)["text"]
+    return arc, lam
 
 
 def main():
@@ -101,7 +125,7 @@ def main():
     p.add_argument("--models", nargs="+", default=["gpt2"])
     p.add_argument("--data_dir", default="data/fineweb_edu")
     p.add_argument("--val_tokens", type=int, default=262_144)
-    p.add_argument("--hellaswag", type=int, default=0, help="number of examples; 0 = all 10,042; -1 = skip")
+    p.add_argument("--bench", type=int, default=0, help="examples per benchmark; 0 = all; -1 = skip benchmarks")
     p.add_argument("--device", default="auto")
     args = p.parse_args()
 
@@ -109,27 +133,27 @@ def main():
     device_type = "cuda" if device.startswith("cuda") else device
     ctx = torch.autocast(device_type=device_type, dtype=torch.bfloat16) if device_type == "cuda" else nullcontext()
     enc = tiktoken.get_encoding("gpt2")
-    hs_path = Path("data/hellaswag/hellaswag_val.jsonl")
-    if args.hellaswag >= 0 and not hs_path.exists():
-        raise SystemExit(f"{hs_path} not found. The official HellaSwag repo was taken down (wikiHow DMCA, "
-                         "2026-09-14), so it is not auto-downloaded. See docs/data_cards.md, or pass --hellaswag -1.")
+    arc, lam = load_benchmarks(args.bench) if args.bench >= 0 else ([], [])
 
     rows = []
     for spec in args.models:
         model = load_model(spec, device)
-        loss = val_loss(model, args.data_dir, args.val_tokens, device, ctx)
-        acc = acc_norm = n = None
-        if args.hellaswag >= 0:
-            acc, acc_norm, n = hellaswag(model, enc, hs_path, args.hellaswag, device, ctx)
-        rows.append((spec, model.num_params(), model.cfg.block_size, loss, acc, acc_norm, n))
-        print(f"{spec}: val {loss:.4f}" + (f" | HellaSwag acc {acc:.4f} acc_norm {acc_norm:.4f} (n={n})" if n else ""),
-              flush=True)
+        r = dict(spec=spec, params=model.num_params(), T=model.cfg.block_size,
+                 loss=val_loss(model, args.data_dir, args.val_tokens, device, ctx))
+        if arc:
+            r["arc"], r["arc_norm"], _ = multiple_choice(model, enc, arc, device, ctx)
+            r["lam"], r["lam_ppl"], _ = lambada(model, enc, lam, device, ctx)
+        rows.append(r)
+        print(r, flush=True)
 
-    print(f"\n| model | params | context | val loss ({args.val_tokens:,} tok) | perplexity | HellaSwag acc | acc_norm |")
-    print("|---|---:|---:|---:|---:|---:|---:|")
-    for spec, params, T, loss, acc, acc_norm, n in rows:
-        hs = f"{acc:.4f} | {acc_norm:.4f} (n={n:,})" if n else "n/a | n/a"  # ASCII: Windows consoles mangle "—"
-        print(f"| {spec} | {params:,} | {T} | {loss:.4f} | {math.exp(loss):.1f} | {hs} |")
+    print(f"\n| model | params | context | val loss ({args.val_tokens:,} tok) | perplexity | "
+          f"ARC-Easy acc | acc_norm (n={len(arc):,}) | LAMBADA acc | LAMBADA ppl (n={len(lam):,}) |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for r in rows:
+        bench = [f"{r[k]:.4f}" if k in r else "n/a" for k in ("arc", "arc_norm", "lam")]  # ASCII: no em dash
+        bench.append(f"{r['lam_ppl']:.1f}" if "lam_ppl" in r else "n/a")
+        print(f"| {r['spec']} | {r['params']:,} | {r['T']} | {r['loss']:.4f} | {math.exp(r['loss']):.1f} | "
+              + " | ".join(bench) + " |")
 
 
 if __name__ == "__main__":

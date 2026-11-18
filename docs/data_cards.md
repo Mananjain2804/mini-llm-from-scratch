@@ -42,14 +42,32 @@ Every dataset (and later, base model) used in this repo: source, size, license, 
 - **Use:** correctness check of `model.py` (logits must match Hugging Face's implementation) and as the reference
   row in eval tables. Not trained on or redistributed.
 
-## HellaSwag validation set (M1.5) — ⚠️ BLOCKED, needs a team decision
+## HellaSwag validation set (M1.5) — ⛔ NOT USED (replaced by ARC-Easy + LAMBADA)
 - **Original source:** `github.com/rowanz/hellaswag` (`data/hellaswag_val.jsonl`, 10,042 items), released under the
   MIT license by Zellers et al. (2019). Contexts come from ActivityNet captions and **wikiHow** articles.
 - **Status (checked 2026-11-18):** the GitHub repository now returns 404. The GitHub API resolves it to a
   **DMCA takedown filed by wikiHow** (`github/dmca`, `2026/09/2026-09-14-wikihow.md`), which claims the wikiHow-derived
   text is an unauthorized copy of wikiHow's copyrighted articles.
 - A mirror still exists on Hugging Face (`Rowan/hellaswag`, no license tag on the card, not gated), but the
-  copyright claim is the same content. **We have not downloaded it.** `eval.py` reads a local
-  `data/hellaswag/hellaswag_val.jsonl` only if the team decides to place one there.
-- **Possible alternatives** for the same "small base model, zero-shot, likelihood-scored" role (re-verify each
-  license before adopting): ARC-Easy (AI2, CC BY-SA 4.0), LAMBADA (CC BY 4.0), PIQA (license listing varies by mirror).
+  copyright claim covers the same content. **Not downloaded.**
+- **Decision (2026-11-18, user):** replace it with ARC-Easy + LAMBADA (below); HellaSwag support removed from `eval.py`.
+
+## ARC-Easy test set (M1.5)
+- **Source:** Hugging Face `allenai/ai2_arc`, config `ARC-Easy`, split `test` (2,376 questions, 3-5 choices each),
+  downloaded by `eval.py` through `datasets` (<1 MB, cached in the Hugging Face cache, not in this repo).
+- **Creator:** Allen Institute for AI (Clark et al., 2018), grade-school science exam questions.
+- **License:** **CC BY-SA 4.0** (dataset card, checked 2026-11-18). Attribution required; share-alike applies if we
+  redistribute the data or derivatives. We only score models on it and publish accuracy numbers.
+- **Takedown check (2026-11-18):** no GitHub DMCA notice for ARC, AI2 or `ai2_arc` in 2026.
+
+## LAMBADA test set, OpenAI version (M1.5)
+- **Source:** Hugging Face `EleutherAI/lambada_openai`, config `default`, split `test` (5,153 passages), downloaded by
+  `eval.py` through `datasets` (~1.2 MB, cached). It's the LAMBADA test split as pre-processed by OpenAI for GPT-2
+  (mirrors `openaipublic.blob.core.windows.net/gpt-2/data/lambada_test.jsonl`), so our numbers compare to GPT-2's.
+- **Creator:** Paperno et al. (2016). Passages come from **BookCorpus** novels (free, unpublished books from Smashwords).
+- **License:** original LAMBADA: **CC BY 4.0** (`cimec/lambada` card). The OpenAI-preprocessed copy is tagged **MIT**
+  ("Modified MIT", OpenAI's gpt-2 repo license) on its card. The underlying text is still the CC BY 4.0 LAMBADA data.
+- **Caveat:** the text comes from novels whose authors weren't asked individually (the same kind of problem behind the
+  BookCorpus controversy). LAMBADA's own authors release it under CC BY 4.0, and there is no known takedown
+  (no 2026 GitHub DMCA notice mentioning LAMBADA or BookCorpus, checked 2026-11-18). Fine for scoring models; we
+  don't redistribute it.

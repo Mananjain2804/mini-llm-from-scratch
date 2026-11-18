@@ -21,19 +21,27 @@ def test_gpt2_weights_in_our_model_match_huggingface_logits():
     assert ours.num_params() == 124_439_808
 
 
-def test_hellaswag_scoring_prefers_the_likely_ending(tmp_path):
-    """Scoring logic on a hand-made example where one ending is the obvious continuation."""
-    import json
-
+def test_benchmark_scoring_on_hand_made_examples():
+    """Multiple-choice (ARC-Easy) and last-word (LAMBADA) scoring where the right answer is obvious to GPT-2."""
     import tiktoken
 
-    from minillm.eval import hellaswag
+    from minillm.eval import lambada, multiple_choice
     from minillm.model import GPT
 
-    ex = {"ctx": "The capital of France is", "label": 2,
-          "endings": ["banana purple sideways.", "a 1997 lawnmower.", "Paris.", "the of and to."]}
-    path = tmp_path / "hs.jsonl"
-    path.write_text(json.dumps(ex) + "\n")
-    model = GPT.from_pretrained("gpt2").eval()
-    acc, acc_norm, n = hellaswag(model, tiktoken.get_encoding("gpt2"), path, 0, "cpu", torch.no_grad())
-    assert n == 1 and acc == 1.0 and acc_norm == 1.0
+    model, enc, no_ctx = GPT.from_pretrained("gpt2").eval(), tiktoken.get_encoding("gpt2"), torch.no_grad()
+    mc = [("The capital of France is", ["banana purple sideways.", "a 1997 lawnmower.", "Paris.", "the of and to."], 2)]
+    assert multiple_choice(model, enc, mc, "cpu", no_ctx) == (1.0, 1.0, 1)
+    counting = "one, two, three, four, five, six, seven, eight, nine,"
+    acc, ppl, n = lambada(model, enc, [counting + " ten", counting + " banana"], "cpu", no_ctx)
+    assert n == 2 and acc == 0.5  # greedy says " ten", never " banana"
+    assert ppl > 1
+
+
+def test_scoring_crops_contexts_longer_than_the_model():
+    """A context longer than block_size is cut from the left; the continuation is still fully scored."""
+    from minillm.eval import score_continuations
+    from minillm.model import GPT, GPTConfig
+
+    model = GPT(GPTConfig(vocab_size=50, block_size=8, n_layer=1, n_head=2, n_embd=16)).eval()
+    loss, count, greedy = score_continuations(model, list(range(20)), [[1, 2, 3], [4]], "cpu", torch.no_grad())
+    assert count.tolist() == [3, 1] and loss.shape == greedy.shape == (2,) and (loss > 0).all()

@@ -13,7 +13,7 @@
 | M1.2 FineWeb-Edu pipeline | ✅ Done (2026-11-18) | 50M-token mini version prepared in 76 s: 47,453 docs, ~1,054 tok/doc, train 25M+20M shards, val 5M; loads + decodes correctly; sharded random + sequential (DDP-aware, resumable) loaders tested; `pytest` 19 passed |
 | M1.3 GPT-2 124M | 🟡 Code done, **GPU run pending (user)** (2026-11-18) | `configs/gpt2_124m.yaml`, DDP (`torchrun`), `torch.compile`, bf16/fp16, TF32, tok/s + MFU logging, `notebooks/colab_train_124m.ipynb`, `scripts/run_cloud.sh`. CPU smoke on real FineWeb mini: val 10.85 → 7.34 in 300 steps. DDP verified: 2 CPU procs == 1 proc (atol 1e-5). `pytest` 21 passed |
 | M1.4 Ablations | ✅ Done (2026-11-18) | 7 variants × 3 seeds (char-level, CPU, paired). Δ val vs GPT-2 baseline (1.835): **RoPE −0.163**, **SwiGLU −0.098**, **QK-norm −0.065**, RMSNorm −0.001 (noise), GQA +0.016; **RoPE+RMSNorm+SwiGLU −0.259** (val 1.576). Table + conclusions in `docs/experiments.md` |
-| M1.5 Evaluation | 🟡 Done except HellaSwag (**blocked: dataset DMCA'd, team decision needed**) (2026-11-18) | `eval.py` (val loss, perplexity, HellaSwag scorer). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643** (ppl 26.2) = the bar for our 124M. `pytest` 31 passed |
+| M1.5 Evaluation | ✅ Done (2026-11-18) | `eval.py`: val loss, perplexity, **ARC-Easy + LAMBADA** (replace HellaSwag, DMCA'd). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643**, ARC-Easy **0.4381**, LAMBADA **0.3256** / ppl 40.1 = exactly lm-eval-harness's GPT-2 numbers. Bars for our 124M. `pytest` 32 passed |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -82,13 +82,16 @@
   evaluates on fixed batches (fixed-seed generator), so per-seed paired deltas cancel most of the noise.
 - **M1.5:** `transformers` added (GPT-2 reference + weight loading). Val loss is computed deterministically over the
   first N val tokens in back-to-back windows (not random batches).
-- **M1.5:** **HellaSwag is blocked.** `github.com/rowanz/hellaswag` returns 404; the GitHub API maps it to a **wikiHow DMCA
+- **M1.5:** **HellaSwag was blocked.** `github.com/rowanz/hellaswag` returns 404; the GitHub API maps it to a **wikiHow DMCA
   takedown (github/dmca 2026-09-14)**. A Hugging Face mirror (`Rowan/hellaswag`) still exists, but it's the same contested
-  content, so it was **not downloaded**: that's the team's licensing call. `eval.py` no longer auto-downloads. It uses a
-  local file if present, otherwise exits with an explanation (`--hellaswag -1` skips it).
+  content, so it was **not downloaded**.
+- **M1.5 (2026-11-18, user decision):** HellaSwag **replaced by ARC-Easy (CC BY-SA 4.0) + LAMBADA (CC BY 4.0, OpenAI's
+  preprocessed test set)**; HellaSwag code removed. Both load through `datasets` (<2 MB). Prompt/scoring follow
+  lm-evaluation-harness (`Question: ... Answer:` + choice; LAMBADA = greedy exact match of the last word), so numbers
+  are comparable to published ones. acc_norm normalizes per token (harness: per character). One shared scorer
+  (`score_continuations`) crops contexts longer than the model's block size from the left.
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
-- **HellaSwag source** (see Decisions, M1.5): use the HF mirror anyway, swap in a different benchmark, or skip?
 - **GPU runs pending (user):** `char_shakespeare.yaml` (M0.5 target val < 1.6) and GPT-2 124M (M1.3 target val ≈ 3.3).
   Needs the repo on GitHub (or Drive) for the Colab notebook.

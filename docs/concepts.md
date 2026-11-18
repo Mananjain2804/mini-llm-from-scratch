@@ -263,11 +263,15 @@ which cancels most of that noise.
 uniformly among 27 tokens. Lower is better. It's only comparable between models with the same tokenizer on
 the same text (and ideally the same context length).
 
-## HellaSwag (M1.5)
-A multiple-choice benchmark of everyday-situation sentence completions: given a context, which of 4 endings
-is right? A base model doesn't "answer". We compute how likely it finds each ending (average loss over
-the ending's tokens) and pick the most likely. Random guessing = 25%, GPT-2 124M ≈ 29–30%, GPT-3 175B ≈ 79%.
-It's useful because it keeps improving smoothly with scale, unlike many benchmarks small models score 0 on.
+## Zero-shot benchmarks: ARC-Easy and LAMBADA (M1.5)
+A base model can't "answer" questions; it only gives each possible next text a likelihood. So we score answers by
+likelihood. **ARC-Easy** (grade-school science, 3-5 choices): append each choice to `Question: ... Answer:` and pick
+the one with the lowest loss. *acc* uses the total loss; *acc_norm* uses the loss per token, which doesn't penalize
+long answers just for being long. Random ~25%, GPT-2 124M ~44%. **LAMBADA**: novel passages chosen so that the last
+word can only be guessed by understanding the whole passage (not just the last sentence). It tests long-range context
+use. *acc* = greedy decoding produces exactly that word; *ppl* = how surprised the model is by it. GPT-2 124M: ~33%
+(the GPT-2 paper's 46% used an extra trick that filters out stop-word predictions). Both are scored with no examples
+in the prompt ("zero-shot"). We picked these after HellaSwag's source was taken down (see `data_cards.md`).
 
 ## Correctness check by loading GPT-2's weights (M1.5, `GPT.from_pretrained`)
 If our model code is truly the GPT-2 architecture, then OpenAI's trained weights loaded into it must produce

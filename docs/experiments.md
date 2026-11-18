@@ -116,22 +116,30 @@ GPT-2 architecture only if we want a like-for-like comparison against OpenAI's G
 default architecture). Caveat: these are 0.8M-param, char-level, 3M-token results; effect sizes at 124M will differ.
 
 ### E1.5 — Evaluation (M1.5)
-- **Command:** `python -m minillm.eval --models gpt2 checkpoints/fineweb_cpu_smoke/ckpt.pt --hellaswag -1`
+- **Command:** `python -m minillm.eval --models gpt2 checkpoints/fineweb_cpu_smoke/ckpt.pt` (CPU, ~20 min for both)
 - Val = first 262,144 tokens of our FineWeb-Edu val shard, non-overlapping windows of each model's context.
+  ARC-Easy = full test set (2,376), LAMBADA = full OpenAI test set (5,153), zero-shot.
 
-| model | params | context | FineWeb-Edu val loss | perplexity | HellaSwag acc_norm |
-|---|---:|---:|---:|---:|---:|
-| OpenAI GPT-2 124M weights, **running in our `model.py`** | 124,439,808 | 1024 | **3.2643** | 26.2 | blocked (see data_cards) |
-| ours: CPU smoke (E1.3a, 0.6M training tokens) | 7,265,024 | 256 | 7.3431 | 1545.4 | blocked |
-| ours: GPT-2 124M (E1.3b) | 124M | 1024 | *pending GPU run* | | |
+| model | params | context | FineWeb-Edu val loss | perplexity | ARC-Easy acc | ARC-Easy acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| OpenAI GPT-2 124M weights, **running in our `model.py`** | 124,439,808 | 1024 | **3.2643** | 26.2 | **0.4381** | 0.3817 | **0.3256** | **40.1** |
+| ours: CPU smoke (E1.3a, 0.6M training tokens) | 7,265,024 | 256 | 7.3431 | 1545.4 | 0.2694 | 0.2820 | 0.0000 | 1.7M |
+| ours: GPT-2 124M (E1.3b) | 124M | 1024 | *pending GPU run* | | | | | |
+| *random guessing* | | | | | ~0.25 | ~0.25 | 0 | |
 
+- **Scorer check:** GPT-2's ARC-Easy acc (0.4381), LAMBADA acc (0.3256) and ppl (40.05) **match EleutherAI's
+  lm-evaluation-harness numbers for `gpt2`** (0.4381 / 0.3256 / 40.06). Our scoring code reproduces the standard
+  setup. acc_norm differs on purpose: we normalize by token count, the harness by character count (it reports ~0.39).
 - **Model-correctness check** (`tests/test_eval.py`): OpenAI's GPT-2 weights in our code vs Hugging Face's GPT2LMHeadModel
   on 4×1024 random tokens. **Max |logit diff| 2.37e-4** (mean 8.2e-6; logit std 6.8), **argmax identical at 100%** of
   positions. Parameter count identical (124,439,808). `model.py` is a faithful GPT-2.
-- GPT-2's 3.26 is the bar for our own 124M run (target "≈3.3 or lower"). GPT-2 was trained on WebText, not FineWeb-Edu,
-  so a model trained *on* FineWeb-Edu can beat it here with fewer tokens.
-- **HellaSwag not run:** the official dataset repo was removed by a wikiHow DMCA notice (Sept 2026). Waiting on a
-  team decision (see `docs/data_cards.md`). The scoring code is implemented and unit-tested on a hand-made example.
+- The smoke model is at chance on ARC-Easy (0.27, within noise of ~0.25 at n=2,376) and never gets a LAMBADA word.
+  That's expected after 0.6M tokens. These are the numbers the real 124M run has to move.
+- **Bars for our 124M run:** val ≤ 3.26, ARC-Easy acc ≥ 0.44, LAMBADA acc ≥ 0.33. GPT-2 was trained on WebText, not
+  FineWeb-Edu, so a FineWeb-Edu model should beat it on val loss and (being education-heavy) likely on ARC-Easy; LAMBADA
+  (fiction) may be harder for it.
+- **HellaSwag (the plan's benchmark) replaced** by ARC-Easy + LAMBADA after its source was taken down by a DMCA notice
+  (user decision, see `docs/data_cards.md`).
 
 ### E0.5b — 10.7M char GPT on GPU (M0.5) — *pending, needs a GPU*
 - **Command:** `python -m minillm.train configs/char_shakespeare.yaml` (6 layers, 6 heads, d=384, context 256, dropout 0.2).
