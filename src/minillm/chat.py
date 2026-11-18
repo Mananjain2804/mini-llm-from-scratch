@@ -70,14 +70,35 @@ def add_chat_tokens(model):
     return model
 
 
+def load_chat_model(init_from, device="cpu"):
+    """'gpt2' (OpenAI's weights) or a checkpoint path -> (model, stage). stage: 'base', 'sft' or 'dpo'.
+    Base models get the chat tokens added; fine-tuned ones are loaded as they are."""
+    from minillm.model import GPT, GPTConfig
+    from minillm.utils import load_checkpoint
+
+    if init_from.startswith("gpt2"):
+        model, stage = GPT.from_pretrained(init_from), "base"
+    else:
+        ck = load_checkpoint(init_from)
+        assert ck["config"]["tokenizer"] == "gpt2", "chat models need a GPT-2-tokenizer base"
+        model = GPT(GPTConfig.from_dict(ck["config"]))
+        model.load_state_dict(ck["model"])
+        stage = ck["config"].get("stage", "base")
+    if stage == "base":
+        add_chat_tokens(model)
+    return model.to(device), stage
+
+
 @torch.no_grad()
 def reply(model, enc, messages, max_new_tokens=256, temperature=0.7, top_k=50, top_p=None):
-    """Generate the assistant's next turn for a conversation that ends with a user message."""
+    """Generate the assistant's next turn for a conversation that ends with a user message.
+    Returns (text, ended): ended = the model closed its turn with <|end|> (instead of hitting max_new_tokens)."""
     device = next(model.parameters()).device
     prompt = encode_chat(enc, messages)[0] + [ASSISTANT]
     idx = torch.tensor([prompt], device=device)
     out = model.generate(idx, max_new_tokens, temperature=temperature, top_k=top_k, top_p=top_p,
                          stop_token=END)[0, len(prompt):].tolist()
-    if out and out[-1] == END:
+    ended = bool(out) and out[-1] == END
+    if ended:
         out = out[:-1]
-    return enc.decode([t for t in out if t < enc.n_vocab]).strip()
+    return enc.decode([t for t in out if t < enc.n_vocab]).strip(), ended

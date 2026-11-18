@@ -298,3 +298,22 @@ In fine-tuning we only want the model to learn to write *answers*, not to imitat
 on assistant tokens (plus their `<|end|>`, so it learns when to stop). Every other position gets target `-100`,
 which `cross_entropy(ignore_index=-100)` skips. Without masking, part of the training signal would go to predicting
 questions, which wastes capacity and can make the model ramble on in the user's voice.
+
+## Supervised fine-tuning, SFT (M2.2, `sft.py`)
+Pretraining teaches a model to continue any text; SFT teaches it a *job*: given a user turn, write a helpful assistant
+turn and stop. It's the same next-token training, but on a small set of example conversations, with loss only on the
+answers, starting from the pretrained weights and with a much lower learning rate (we adjust behavior, we don't
+re-learn language). A few thousand examples are enough to teach the *format*; the model's knowledge still comes
+from pretraining, which is why a 124M model will answer in the right shape but often get facts wrong.
+
+## Preference tuning: DPO (M2.3, `dpo.py`)
+SFT shows the model *good* answers; preference data shows it *which of two answers is better*, which is easier to
+collect and teaches finer distinctions (helpfulness, honesty, tone). The RLHF recipe trains a reward model on such
+pairs and then runs RL (PPO) against it. DPO skips both: the math shows the best policy under RLHF's objective has a
+closed form, so we can train directly on the pairs with one loss,
+`-log sigmoid(beta * [(log pi(y_w) - log pi_ref(y_w)) - (log pi(y_l) - log pi_ref(y_l))])`.
+`pi_ref` is a frozen copy of the SFT model. The policy is rewarded for making the chosen answer *more* likely and the
+rejected one *less* likely *than the reference does*, and `beta` limits how far it may drift from the reference
+(drifting too far = forgetting how to write well while chasing the preference signal).
+**Reward margin** = the difference of the two implicit rewards; it rises as the model learns the preferences.
+**Reward accuracy** = how often the chosen answer gets the higher reward (50% = no preference learned yet).

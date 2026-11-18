@@ -47,4 +47,4 @@ def test_reply_stops_at_end_token():
         model.lm_head.weight[END] = 1.0  # only <|end|> has a nonzero output row (tied: embeddings change too, fine)
         model.transformer.ln_f.weight.zero_()
         model.transformer.ln_f.bias.fill_(1.0)  # final hidden state = all ones -> <|end|> always scores highest
-    assert reply(model, get_chat_tokenizer(), CONVO[:1], max_new_tokens=20, temperature=0) == ""
+    assert reply(model, get_chat_tokenizer(), CONVO[:1], max_new_tokens=20, temperature=0) == ("", True)

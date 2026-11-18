@@ -1,0 +1,24 @@
+# M2.2 — Supervised fine-tuning on Dolly-15k (python scripts/prepare_sft_data.py first).
+# Defaults are for a GPU (~15-30 min on a T4 for 124M). CPU demo command: docs/experiments.md (E2.2).
+init_from: gpt2        # "gpt2" = OpenAI's GPT-2 124M weights; or our pretrained checkpoint, e.g. checkpoints/gpt2_124m/ckpt.pt
+data_dir: data/sft
+out_dir: checkpoints/sft
+max_len: 1024          # conversations longer than this (tokens) are skipped
+batch_size: 8
+grad_accum_steps: 4    # 32 conversations per optimizer step
+max_iters: 900         # ~2 epochs of 14.5k conversations
+lr: 1.0e-4             # ~6x below pretraining's 6e-4: adjust the model, don't retrain it
+min_lr: 1.0e-5
+warmup_iters: 50
+lr_decay_iters: 900
+weight_decay: 0.0
+beta1: 0.9
+beta2: 0.95
+grad_clip: 1.0
+eval_interval: 100
+eval_examples: 0       # held-out conversations scored at each eval; 0 = all
+sample_len: 128        # max tokens per sample answer at each eval
+log_interval: 10
+seed: 1337
+device: auto
+dtype: auto

@@ -15,6 +15,7 @@
 | M1.4 Ablations | ✅ Done (2026-11-18) | 7 variants × 3 seeds (char-level, CPU, paired). Δ val vs GPT-2 baseline (1.835): **RoPE −0.163**, **SwiGLU −0.098**, **QK-norm −0.065**, RMSNorm −0.001 (noise), GQA +0.016; **RoPE+RMSNorm+SwiGLU −0.259** (val 1.576). Table + conclusions in `docs/experiments.md` |
 | M1.5 Evaluation | ✅ Done (2026-11-18) | `eval.py`: val loss, perplexity, **ARC-Easy + LAMBADA** (replace HellaSwag, DMCA'd). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643**, ARC-Easy **0.4381**, LAMBADA **0.3256** / ppl 40.1 = exactly lm-eval-harness's GPT-2 numbers. Bars for our 124M. `pytest` 32 passed |
 | M2.1 Chat format | ✅ Done (2026-11-18) | `chat.py`: `<|user|>`/`<|assistant|>`/`<|end|>` = IDs 50257-50259; template, loss mask (only assistant text + its `<|end|>` trained; user tokens = -100, tested), `add_chat_tokens` (grows GPT-2's 50,257-row tied embedding, new rows = mean embedding), `generate(stop_token=)`, `reply()`. `pytest` 35 passed |
+| M2.2 SFT | ✅ Done (2026-11-18) | `sft.py` + `prepare_sft_data.py` (Dolly-15k, CC BY-SA 3.0: 14,515 train / 296 val). CPU demo on GPT-2 124M (0.18 epochs, 36 min): held-out loss 2.95 → **2.63**; on 50 held-out prompts the model ends its turn **82%** of the time (base: 0%), echoes the prompt 0% (base: 24%), median answer 21 tokens (base: always cut at 128). Right format, weak content (expected at 124M). `pytest` 36 passed |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -99,6 +100,11 @@
   to 50,304); GPT-2's embedding is grown to 50,260. Message text is encoded with `encode_ordinary` (typed special-token
   strings stay text). The `<|assistant|>` role token is masked (we supply it at inference); the `<|end|>` after each
   reply is trained (the model must learn to stop).
+- **M2.2:** SFT data = Dolly-15k (human-written, CC BY-SA 3.0) over Alpaca (model-generated) or smoltalk (model-generated).
+  Prep writes readable `{"messages": [...]}` jsonl; `sft.py` tokenizes at load (14k conversations: < 1 s). Batches are padded
+  to the longest conversation in the batch; on CPU use `--batch_size=1` with gradient accumulation (no padding waste).
+  No resume for SFT/DPO (each run is < 1 GPU-hour). Eval = masked val loss + answers to 4 fixed prompts with the fraction
+  that end with `<|end|>`; the 50-prompt held-out check was run once with a scratch script (numbers in experiments.md).
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).

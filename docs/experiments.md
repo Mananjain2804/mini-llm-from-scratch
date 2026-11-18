@@ -144,3 +144,45 @@ default architecture). Caveat: these are 0.8M-param, char-level, 3M-token result
 ### E0.5b — 10.7M char GPT on GPU (M0.5) — *pending, needs a GPU*
 - **Command:** `python -m minillm.train configs/char_shakespeare.yaml` (6 layers, 6 heads, d=384, context 256, dropout 0.2).
 - **Target:** val < 1.6. Too slow for a laptop CPU (~3–5 s/step × 5000 steps). Run it in the Colab notebook (M1.3).
+
+## Phase 2 — Chat model (SFT + DPO)
+
+Base for all Phase 2 runs on the laptop: **OpenAI's GPT-2 124M weights** in our `GPT` class (our own 124M is still
+waiting for its GPU run). Same commands work with `--init_from=checkpoints/gpt2_124m/ckpt.pt`.
+
+### E2.2 — SFT of GPT-2 124M on Dolly-15k, CPU demo (M2.2)
+- **Command:** `python -m minillm.sft configs/sft.yaml --out_dir=checkpoints/sft_gpt2_cpu --batch_size=1
+  --grad_accum_steps=8 --max_len=512 --max_iters=300 --lr_decay_iters=300 --warmup_iters=20 --eval_interval=100
+  --eval_examples=100 --sample_len=96`
+- 300 steps × 8 conversations = 2,400 conversations (**0.18 epochs** of the 13,687 that fit in 512 tokens; 828 longer
+  ones skipped). AdamW lr 1e-4 → 1e-5 cosine, fp32, laptop CPU, **36 min** (~180 tok/s incl. padding).
+
+| step | train loss (masked) | held-out val loss (100 convs) | turns ended with `<|end|>` (4 fixed prompts) |
+|---:|---:|---:|---:|
+| 0 (base GPT-2 + new chat tokens) | | 2.9456 | 0% |
+| 100 | 2.7449 | 2.7408 | 25% |
+| 200 | 2.4045 | 2.6538 | 75% |
+| 300 | 2.2482 | **2.6256** | 75% |
+
+**Held-out instructions** (first 50 val prompts, never trained on; temperature 0.7, max 128 tokens, seed 0):
+
+| model | ended its turn with `<|end|>` | echoes the prompt back | answer length (median / mean tokens) |
+|---|---:|---:|---:|
+| base GPT-2 (+ chat tokens) | 0% | 24% | 128 / 128 (always hits the limit) |
+| **after SFT** | **82%** | **0%** | **21 / 45** |
+
+**Samples** (same prompts and seed, before → after):
+
+| prompt | base GPT-2 | after SFT (step 300) |
+|---|---|---|
+| What is the capital of France? | `What is the capital of France?§§§§§§§§…` (no end) | `Paris` |
+| Give me three tips for staying healthy. | a recipe blog post about pepper sauce (no end) | `1. Exercise! Exercise helps you to lose weight. Exercise helps to keep you fit. …` (repeats, no end) |
+| Explain what a computer is to a five-year-old. | repeats the question, then a forum post (no end) | `Computer is a computer, a high-performance computing system, … designed to run many programming languages such as Python, Ruby, C#, and Java.` |
+| Write a short poem about the ocean. | `It is a great thing. It is a great thing. …` (no end) | `Write a short poem about the ocean.` (echo: a remaining failure mode) |
+| Classify each of the following as an instrument or tool: … (held-out) | legal text about "s. 7.10 (3)" (no end) | `The instrument is a tool designed to drill holes …` (right format, wrong answer) |
+
+- **Takeaway (M2.2 acceptance: met):** after 0.18 epochs on a CPU the model answers *in the assistant format*: it
+  replies instead of continuing the document, stays on topic, gives short answers, and ends its turn 82% of the time
+  (0% before). *Content* is weak (wrong classifications, repetition, one echo), as the plan expects at 124M,
+  especially with 2,400 examples. A full GPU run (`configs/sft.yaml`: ~2 epochs) should cut repetition further.
+- In the local demo (M2.4): "What is the capital of Italy?" → "The capital of Italy is Rome, but it is not a capital."
