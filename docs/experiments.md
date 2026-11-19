@@ -73,9 +73,26 @@ Every training run worth remembering: config, result, notes. Newest at the botto
   the expected "unigram/bigram stage" of a language model.
 - **Takeaway:** pipeline correct end to end. The real run needs a GPU: at 2.2k tok/s, 2.5B tokens would take ~13 years on this CPU.
 
-### E1.3b — GPT-2 124M on GPU — *pending, user runs it*
-- `notebooks/colab_train_124m.ipynb` (Colab T4, 2.5B tokens recommended) or `bash scripts/run_cloud.sh` (rented A100s, 10B).
-- Target: val ≈ 3.3 (10B tokens), coherent paragraphs.
+### E1.3b — GPT-2 124M on GPU — *in progress (Kaggle, 2× T4)*
+- `notebooks/kaggle_train_124m.ipynb`: 2.5B FineWeb-Edu tokens = 4,768 steps of 524,288 tokens, GPT-2 architecture,
+  fp16 + GradScaler, `torch.compile`, DDP on 2 T4s (micro 8×1024, accum 32 per GPU), lr 6e-4, warmup 178 steps.
+- Target: val ≈ 3.5 at 2.5B tokens (≈ 3.3 needs the 10B run); OpenAI's GPT-2 124M scores 3.2643 on our val split.
+- **Speed:** 35,700–36,600 tok/s (14.3–14.7 s/step), MFU 23.5–24.1%.
+- **Session 1** (2026-11-19, second attempt; the first was lost at Kaggle's 12 h limit, see PROGRESS): 9.75 h of training,
+  stopped itself at step 2,406 (50.5%, 1.26B tokens) with the checkpoint saved.
+
+| step | tokens | train | val |
+|---:|---:|---:|---:|
+| 0 | 0 | 11.009 | 11.009 |
+| 250 | 131M | 5.622 | 5.688 |
+| 500 | 262M | 4.684 | 4.785 |
+| 1000 | 524M | 3.890 | 3.989 |
+| 1500 | 786M | 3.641 | 3.740 |
+| 2000 | 1.05B | 3.510 | 3.610 |
+| 2406 | 1.26B | 3.438 | **3.543** |
+
+- **Session 2** (from 20:46, 6 h limit to fit the week's remaining GPU quota). Session 3 after the quota reset finishes
+  the run.
 
 ### E1.4 — Architecture ablations (M1.4)
 - **Command:** `python scripts/run_ablations.py` (config `configs/ablation.yaml`; results in `checkpoints/ablation/results.json`).
