@@ -129,6 +129,14 @@
   worked immediately. **Session 1 is running there:** torch 2.11 + CUDA 13.0, 2× Tesla T4; GPU smoke test passed
   (DDP on 2 GPUs, fp16 + GradScaler, `torch.compile`): the first time the GPU code path ran on real GPUs.
   Details and CLI gotchas: `docs/kaggle.md`.
+- **2026-11-19, session 1 lost (~11.5 GPU-h):** still running at Kaggle's 12 h limit, so Kaggle cancelled it, and a
+  cancelled run keeps **no output** (no checkpoint, no logs). Training was set to stop at 11 h. The live log stopped at
+  ~1 MB, during data prep, so the cause isn't confirmed. A local 2-process DDP run with an exhausted `max_hours`
+  stops, saves and exits in 13 s, so the stop path itself works. Most likely: saving the 6.5 GB output (5 GB of shards
+  + checkpoint) after the notebook ended didn't fit in the last hour. **Fix:** data now goes to `/tmp` and is
+  re-prepared each session (~15 min), so the output is only the ~1.5 GB checkpoint. Training stops at 10 h (2 h
+  margin). Data-prep progress bars go to a file, so the live log shows training (speed, the stop). Restarted
+  2026-11-19 06:22 (version 2): GPUs, internet and the smoke test OK; `/tmp` has 2.5 TB free.
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).

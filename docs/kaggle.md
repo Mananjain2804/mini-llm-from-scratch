@@ -43,10 +43,14 @@ kaggle kernels output <user>/minillm-gpt2-124m -p <out> --file-pattern "log\.csv
   The first cell checks this, so such a run fails in ~15 s and costs no GPU quota.
 - Logs: `kaggle kernels logs -f <user>/<kernel>` streams the live log (it replays from the start); without `-f` it
   returns nothing until the run ends. The live log is **capped at ~1 MB**: session 1's data-prep progress bar filled it,
-  so training lines weren't visible live. The real record is `log.csv` / `train.log` in the output, downloadable when
+  so training lines weren't visible live (the notebook now sends the prep output to `/tmp/prep.log`). The real record is `log.csv` / `train.log` in the output, downloadable when
   the session ends: `kaggle kernels output <user>/<kernel> -p <dir> --file-pattern "log\.csv|train\.log"`.
 - **Sign-in for long runs:** the browser sign-in (`kaggle auth login`) stopped working after ~3 h ("Authentication
   required" / "Permission 'kernels.get' was denied") and didn't renew itself. For unattended overnight watching use an
   API token from kaggle.com/settings/api saved as `~/.kaggle/access_token` (paste it into a hidden prompt, never into
   a chat or a commit). The Kaggle run itself is unaffected when the laptop loses access.
 - Measured on Kaggle (2× T4): FineWeb-Edu prep ~2.9M tokens/s (2.5B tokens in ~15 min, not hours).
+- **A run still going at 12 h is cancelled and keeps NO output** (status `CANCEL_ACKNOWLEDGED`, `kernels files` empty).
+  The first 124M session was lost that way: training was set to stop at 11 h, but the session (probably saving its
+  6.5 GB output) ran past 12 h. Now only the checkpoint (~1.5 GB) is output, the data is re-prepared in `/tmp` each
+  session (`/tmp` has TBs free), and training stops at 10 h.
