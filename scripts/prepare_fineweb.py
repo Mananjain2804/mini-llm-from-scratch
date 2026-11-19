@@ -21,6 +21,8 @@ releases Python's GIL), so we get multi-core speed without multiprocessing.
 
 import argparse
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
@@ -97,3 +99,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+    # ponytail: hard exit. The streaming reader still has a prefetch download in flight when main() returns; on Kaggle
+    # that kept the process alive for hours after the data was written. Everything is on disk (meta.json last) by now.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)

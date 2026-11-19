@@ -61,3 +61,7 @@ kaggle kernels output <user>/minillm-gpt2-124m -p <out> --file-pattern "log\.csv
   The first 124M session was lost that way: training was set to stop at 11 h, but the session (probably saving its
   6.5 GB output) ran past 12 h. Now only the checkpoint (~1.5 GB) is output, the data is re-prepared in `/tmp` each
   session (`/tmp` has TBs free), and training stops at 10 h.
+- **The data prep finished but never exited (2026-11-19):** the shards and `meta.json` were written, then the process
+  hung for hours because the HF streaming reader still had a download in flight at exit. It took session 2 (no
+  training, GPU quota spent) and the first data notebook (no output) with it. The script now ends with `os._exit(0)`,
+  and both notebooks give the prep a 1 h timeout.
