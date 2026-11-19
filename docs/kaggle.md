@@ -25,7 +25,14 @@ kaggle datasets create -p <dir>          # private unless --public
 kaggle kernels push -p <dir2> --accelerator NvidiaTeslaT4      # NvidiaTeslaT4 = "GPU T4 x2"
 ```
 Session 2 onward: put the notebook itself in `"kernel_sources": ["<user>/minillm-gpt2-124m"]` so the previous version's
-output (data + checkpoint) is mounted under `/kaggle/input`, then push again.
+output (the checkpoint) is mounted under `/kaggle/input`, then push again. The notebook resumes from the newest
+checkpoint among its inputs and stops with an error if there is none (unless `FIRST_SESSION = True`). A cancelled
+version has no output, so also attach a checkpoint you know exists. Upload it as a private dataset (folder with `ckpt.pt`,
+`log.csv`, `train.log`) and list it in `dataset_sources`.
+
+**Data without the GPU:** `notebooks/kaggle_prepare_data.ipynb` prepares the 2.5B tokens on a CPU-only notebook
+(`"enable_gpu": false`, push without `--accelerator`; no GPU quota, ~20 min at ~2.25M tokens/s) and keeps them as its
+output. Add `"<user>/minillm-fineweb-data"` to the training notebook's `kernel_sources` and it skips its own data prep.
 
 **3. Follow it**
 ```bash
