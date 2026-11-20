@@ -89,10 +89,20 @@ Every training run worth remembering: config, result, notes. Newest at the botto
 | 1000 | 524M | 3.890 | 3.989 |
 | 1500 | 786M | 3.641 | 3.740 |
 | 2000 | 1.05B | 3.510 | 3.610 |
-| 2406 | 1.26B | 3.438 | **3.543** |
+| 2406 | 1.26B | 3.438 | 3.543 |
+| 2500 | 1.31B | 3.421 | 3.525 |
+| 2750 | 1.44B | 3.384 | 3.490 |
+| 2970 | 1.56B | 3.362 | 3.471 |
+| 3000 | 1.57B | 3.352 | 3.460 |
+| 3098 | 1.62B | 3.347 | **3.454** |
 
-- **Session 2** (from 20:46, 6 h limit to fit the week's remaining GPU quota). Session 3 after the quota reset finishes
-  the run.
+- **Session 2** (2026-11-19 20:46) trained nothing: the data prep wrote all shards, then the process never exited
+  (see `docs/kaggle.md`). Stopped by hand at 00:43 after ~4 GPU-h.
+- **Sessions 2b and 2c** (2026-11-20, the week's leftover quota): 2,406 → 2,970 (2.45 h of training, data prepared in
+  `/tmp`), then 2,970 → 3,098 (0.57 h, data mounted from `kaggle_prepare_data.ipynb`). Each loaded the previous
+  checkpoint and continued the loss curve without a jump. Speed 33,600–34,100 tok/s (15.4–15.6 s/step), a little
+  below session 1. A 0.5 h session in between skipped training: the notebook needs at least 0.5 h of budget.
+- **Session 3** after the quota reset (2026-11-21 05:30) finishes the run: 1,670 steps, ~7.2 h.
 
 ### E1.4 — Architecture ablations (M1.4)
 - **Command:** `python scripts/run_ablations.py` (config `configs/ablation.yaml`; results in `checkpoints/ablation/results.json`).

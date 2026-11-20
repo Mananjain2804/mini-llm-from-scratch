@@ -137,6 +137,11 @@
   re-prepared each session (~15 min), so the output is only the ~1.5 GB checkpoint. Training stops at 10 h (2 h
   margin). Data-prep progress bars go to a file, so the live log shows training (speed, the stop). Restarted
   2026-11-19 06:22 (version 2): GPUs, internet and the smoke test OK; `/tmp` has 2.5 TB free.
+- **2026-11-19/20, sessions 1–2c:** session 1 stopped itself at step 2,406 (val 3.543). Session 2 spent ~4 GPU-h on
+  nothing: `prepare_fineweb.py` wrote the data, then hung at exit on an in-flight download. The same hang lost the first
+  data notebook's output. Fixed with a hard exit and a 1 h prep timeout (872a95e). The leftover quota then went to two
+  short sessions, to **step 3,098 (65%), val 3.454**. The data now comes from a CPU-only notebook, so later sessions
+  skip the prep. Session 3 (Sat 05:35, ~7.2 h) finishes pretraining.
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
