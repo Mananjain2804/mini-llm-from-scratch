@@ -122,16 +122,26 @@ Every training run worth remembering: config, result, notes. Newest at the botto
 | OpenAI GPT-2 124M | 3.2773 | 26.5 | 0.4436 | 0.3868 | 0.3093 | 38.8 |
 | ours, E1.3b (2.5B FineWeb-Edu tokens) | 3.3085 | 27.3 | **0.4701** | **0.4078** | 0.1902 | 320.3 |
 
-- Against the E1.5 bars: **ARC-Easy ≥ 0.44 met**, +0.027 over GPT-2 (one score's standard error is ±0.010).
-  **Val ≤ 3.26 missed**: 0.031 behind GPT-2 on this text. **LAMBADA ≥ 0.33 missed by far** (0.19, ppl 320 vs 39).
+- **fp32 re-check on the laptop CPU** (`python -m minillm.eval --models <ckpt> --device cpu`, same val text: the
+  local val split is the stream's first 5M tokens, inside the 10M Kaggle held out), next to GPT-2's fp32 numbers
+  from E1.5:
+
+| model (fp32, CPU) | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---:|---:|---:|---:|---:|---:|
+| OpenAI GPT-2 124M (E1.5) | **3.2643** | 26.2 | 0.4381 | 0.3817 | **0.3256** | **40.1** |
+| ours, E1.3b | 3.3083 | 27.3 | **0.4722** | **0.4082** | 0.1929 | 320.0 |
+
+- Against the E1.5 bars (fp32): **ARC-Easy ≥ 0.44 met**, +0.034 over GPT-2 (one score's standard error is ±0.010).
+  **Val ≤ 3.26 missed**: 0.044 behind GPT-2 on this text. **LAMBADA ≥ 0.33 missed by far** (0.19, ppl 320 vs 40).
   LAMBADA asks for the last word of a novel's passage; FineWeb-Edu is filtered for educational pages and holds
   little fiction, which is the likely reason. E1.5 expected it to be harder, not this much harder.
 - The 3.3085 here and the 3.351 in the training log measure different val text (first 262,144 tokens vs the fixed
   random batches of `estimate_loss`).
-- **Precision caveat:** the notebook's eval ran in bf16, which the T4 only emulates. It moved GPT-2's own scores from
-  the CPU fp32 numbers of E1.5 (val 3.2643 → 3.2773, ARC 0.4381 → 0.4436, LAMBADA 0.3256 → 0.3093). Both rows above
-  ran the same way, so the comparison holds. `eval.py` now uses fp16 on T4s, like training. fp32 re-check of our
-  checkpoint on the CPU: pending.
+- **Precision:** the notebook's eval ran in bf16, which the T4 only emulates. It barely changed our model (val
+  3.3085 vs 3.3083 in fp32, ARC 0.4701 vs 0.4722, LAMBADA 0.1902 vs 0.1929) but did move GPT-2 (val 3.2643 → 3.2773,
+  LAMBADA 0.3256 → 0.3093), so the T4 table understates GPT-2's lead; use the fp32 table. A likely cause is GPT-2's
+  few huge activation dimensions, which lose precision at bf16's 8-bit mantissa; not verified. `eval.py` now uses
+  fp16 on T4s, like training.
 - **Samples** (prompt "The most important thing to understand about photosynthesis is that"): fluent, on-topic
   sentences with wrong facts and loops: "the conversion of the molecule of carbon dioxide (CO2) to carbon dioxide
   (CO2)", "a process that is not chemical, but rather an energy source that is not energy". Normal for a 124M base
@@ -184,7 +194,7 @@ default architecture). Caveat: these are 0.8M-param, char-level, 3M-token result
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | OpenAI GPT-2 124M weights, **running in our `model.py`** | 124,439,808 | 1024 | **3.2643** | 26.2 | **0.4381** | 0.3817 | **0.3256** | **40.1** |
 | ours: CPU smoke (E1.3a, 0.6M training tokens) | 7,265,024 | 256 | 7.3431 | 1545.4 | 0.2694 | 0.2820 | 0.0000 | 1.7M |
-| ours: GPT-2 124M (E1.3b) | 124,475,904 | 1024 | *fp32 re-check pending; T4 numbers in E1.3b* | | | | | |
+| ours: GPT-2 124M (E1.3b, 2.5B FineWeb-Edu tokens) | 124,475,904 | 1024 | 3.3083 | 27.3 | **0.4722** | **0.4082** | 0.1929 | 320.0 |
 | *random guessing* | | | | | ~0.25 | ~0.25 | 0 | |
 
 - **Scorer check:** GPT-2's ARC-Easy acc (0.4381), LAMBADA acc (0.3256) and ppl (40.05) **match EleutherAI's

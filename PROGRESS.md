@@ -11,7 +11,7 @@
 | M0.5 Training loop | ✅ Done (2026-11-18) | CPU tiny config: val 4.17 → **1.9188** in 92 s (target < 2.0); exact-resume test passes (bit-identical weights); `pytest` 14 passed. **GPU run (Kaggle T4): val 1.4689** (target < 1.6; nanoGPT reference 1.4697) in 6.6 min, after cutting the config to 2,000 steps (5,000 overfits: val 1.48 → 1.73) |
 | M1.1 BPE tokenizer | ✅ Done (2026-11-18) | 256 merges on Shakespeare in 7.9 s; merges `' t','he',' a',…,' the'(#11)…'self',' king'`; val round-trip OK; 1.88 chars/token (vs GPT-2's 3.09); **our encoder + GPT-2 merges == tiktoken** token-for-token (incl. Hindi, emoji); `pytest` 16 passed |
 | M1.2 FineWeb-Edu pipeline | ✅ Done (2026-11-18) | 50M-token mini version prepared in 76 s: 47,453 docs, ~1,054 tok/doc, train 25M+20M shards, val 5M; loads + decodes correctly; sharded random + sequential (DDP-aware, resumable) loaders tested; `pytest` 19 passed |
-| M1.3 GPT-2 124M | ✅ Done (2026-11-21) | 2.5B FineWeb-Edu tokens (4,768 steps) on Kaggle 2× T4, 20.3 h over 4 sessions: **val 11.01 → 3.351** (target ≈ 3.5). vs OpenAI GPT-2 124M, same run: val 3.309 vs 3.277, **ARC-Easy 0.470 vs 0.444** (bar met), LAMBADA 0.190 vs 0.309 (missed: little fiction in FineWeb-Edu). Details in experiments.md (E1.3b) |
+| M1.3 GPT-2 124M | ✅ Done (2026-11-21) | 2.5B FineWeb-Edu tokens (4,768 steps) on Kaggle 2× T4, 20.3 h over 4 sessions: **val 11.01 → 3.351** (target ≈ 3.5). vs OpenAI GPT-2 124M (fp32): val 3.308 vs 3.264, **ARC-Easy 0.472 vs 0.438** (bar met), LAMBADA 0.193 vs 0.326 (missed: little fiction in FineWeb-Edu). Details in experiments.md (E1.3b) |
 | M1.4 Ablations | ✅ Done (2026-11-18) | 7 variants × 3 seeds (char-level, CPU, paired). Δ val vs GPT-2 baseline (1.835): **RoPE −0.163**, **SwiGLU −0.098**, **QK-norm −0.065**, RMSNorm −0.001 (noise), GQA +0.016; **RoPE+RMSNorm+SwiGLU −0.259** (val 1.576). Table + conclusions in `docs/experiments.md` |
 | M1.5 Evaluation | ✅ Done (2026-11-18) | `eval.py`: val loss, perplexity, **ARC-Easy + LAMBADA** (replace HellaSwag, DMCA'd). OpenAI GPT-2 weights in our code: **logits match Hugging Face (max diff 2.37e-4, argmax 100%)**; FineWeb-Edu val **3.2643**, ARC-Easy **0.4381**, LAMBADA **0.3256** / ppl 40.1 = exactly lm-eval-harness's GPT-2 numbers. Bars for our 124M. `pytest` 32 passed |
 | M2.1 Chat format | ✅ Done (2026-11-18) | `chat.py`: `<|user|>`/`<|assistant|>`/`<|end|>` = IDs 50257-50259; template, loss mask (only assistant text + its `<|end|>` trained; user tokens = -100, tested), `add_chat_tokens` (grows GPT-2's 50,257-row tied embedding, new rows = mean embedding), `generate(stop_token=)`, `reply()`. `pytest` 35 passed |
@@ -144,8 +144,8 @@
   skip the prep. Session 3 (Sat 05:35, ~7.2 h) finishes pretraining.
 - **2026-11-21, session 3 (M1.3 done):** 3,098 → 4,768 in 7.6 h, **final val 3.351**. The notebook's eval: ARC-Easy
   0.470 (GPT-2 0.444), LAMBADA 0.190 (GPT-2 0.309), val 3.309 (GPT-2 3.277). That eval ran in emulated bf16 on the T4,
-  which shifted GPT-2's scores from the CPU numbers; `eval.py` now uses fp16 there, and an fp32 CPU re-check is
-  pending. A watcher pushed the Phase 2 session (SFT + DPO on this checkpoint) as soon as the step-4,768 eval was in.
+  which shifted GPT-2's scores but barely ours; `eval.py` now uses fp16 there. The fp32 CPU re-check: val 3.308
+  (GPT-2 3.264), ARC-Easy 0.472 (0.438), LAMBADA 0.193 (0.326). A watcher pushed the Phase 2 session (SFT + DPO on this checkpoint) as soon as the step-4,768 eval was in.
 - **2026-11-21, Phase 2 on our own base (E2.4):** full SFT (900 steps, held-out loss 3.300 → 2.909) and DPO
   (500 steps, held-out reward accuracy 67%, margin +0.58) in one ~1.5 h Kaggle session. Samples: right chat format,
   124M-level content; DPO made 2 of 4 sample answers loopier. The notebook's final demo cell failed on an import
