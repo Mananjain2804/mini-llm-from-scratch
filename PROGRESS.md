@@ -146,8 +146,13 @@
   0.470 (GPT-2 0.444), LAMBADA 0.190 (GPT-2 0.309), val 3.309 (GPT-2 3.277). That eval ran in emulated bf16 on the T4,
   which shifted GPT-2's scores from the CPU numbers; `eval.py` now uses fp16 there, and an fp32 CPU re-check is
   pending. A watcher pushed the Phase 2 session (SFT + DPO on this checkpoint) as soon as the step-4,768 eval was in.
+- **2026-11-21, Phase 2 on our own base (E2.4):** full SFT (900 steps, held-out loss 3.300 → 2.909) and DPO
+  (500 steps, held-out reward accuracy 67%, margin +0.58) in one ~1.5 h Kaggle session. Samples: right chat format,
+  124M-level content; DPO made 2 of 4 sample answers loopier. The notebook's final demo cell failed on an import
+  (`pip install -e` isn't seen by the running kernel), after both checkpoints were saved; fixed. GPU quota left this
+  week: 20.7 h (resets 2026-11-28 05:30 local).
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
-- ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). **Running:** Phase 2 (SFT + DPO) on our own base; Colab Part A for the char model
+- ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). ~~Phase 2 on our own base~~ done (E2.4); Colab Part A for the char model
   (M0.5 target val < 1.6). The code goes up as `minillm_code.zip` (`git archive`), no GitHub push needed.

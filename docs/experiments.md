@@ -248,8 +248,8 @@ explodes. `train.py` keeps the *latest* checkpoint, so the saved model was the o
 
 ## Phase 2 — Chat model (SFT + DPO)
 
-Base for all Phase 2 runs on the laptop: **OpenAI's GPT-2 124M weights** in our `GPT` class (our own 124M is still
-waiting for its GPU run). Same commands work with `--init_from=checkpoints/gpt2_124m/ckpt.pt`.
+Base for the laptop demos (E2.2, E2.3): **OpenAI's GPT-2 124M weights** in our `GPT` class. E2.4 runs the full
+configs on **our own 124M** (E1.3b) on Kaggle.
 
 ### E2.2 — SFT of GPT-2 124M on Dolly-15k, CPU demo (M2.2)
 - **Command:** `python -m minillm.sft configs/sft.yaml --out_dir=checkpoints/sft_gpt2_cpu --batch_size=1
@@ -337,3 +337,43 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   stylistic: full-sentence answers ("Paris is the capital of France.") and no echo on these prompts, which matches
   what UltraFeedback's GPT-4 ratings reward, plus longer answers (length bias, table above). Content is still 124M-level, and 4 prompts with one seed is anecdotal.
   400 pairs on a CPU is a very small run; `configs/dpo.yaml` (16,000 pairs on a GPU) is the real one.
+
+### E2.4 — SFT + DPO on our own 124M (E1.3b), Kaggle T4 (2026-11-21)
+- **Where:** the Phase 2 cell of `notebooks/kaggle_train_124m.ipynb` (`RUN_PHASE2 = True`), one T4, fp16. Full configs:
+  SFT `configs/sft.yaml` (Dolly-15k, 900 steps × 32 conversations ≈ 2 epochs, lr 1e-4), then DPO `configs/dpo.yaml`
+  (UltraFeedback pairs ≤ 1,024 tokens: 48,027 train; 500 steps × 32 pairs = 16,000 pairs, 0.33 epochs, beta 0.1,
+  lr 5e-6). SFT took 14 min, DPO 55 min; the whole session ~1.5 h including the base-model eval.
+- **SFT** held-out loss (295 Dolly val conversations): **3.300 → 2.909**; answers end with `<|end|>` on 0% → 75–100%
+  of the 4 sample prompts. Our base starts higher than OpenAI's GPT-2 did in E2.2 (2.95): Dolly reads more like
+  WebText than like FineWeb-Edu.
+- **DPO** on 200 held-out pairs:
+
+| step | val DPO loss | reward accuracy | reward margin |
+|---:|---:|---:|---:|
+| 0 (= SFT model) | 0.6931 | n/a | +0.000 |
+| 100 | 0.6935 | 70.0% | +0.277 |
+| 200 | 0.7671 | 68.0% | +0.329 |
+| 300 | 0.6331 | 63.5% | +0.461 |
+| 400 | 0.5880 | 67.5% | +0.569 |
+| 500 | **0.5869** | **67.0%** | **+0.580** |
+
+  The loss rose at step 200 while the mean margin kept growing: a few pairs swung far the wrong way. By step 500 it's
+  well below ln 2.
+
+**Side by side** (the training logs' eval samples; same prompts, one sample each):
+
+| prompt | SFT (step 900) | SFT + DPO (step 500) |
+|---|---|---|
+| What is the capital of France? | `The capital of France is Paris` | `The capital of France is Paris` |
+| Give me three tips for staying healthy. | `1. Eat a well-balanced diet that is low in sugar, high in fruits and vegetables … 2. Eat plenty of whole foods. … 3. Get enough sleep. Drink a balanced diet …` | `1. Eat healthy food 2. Eat healthy food 3. Drink water 4. Drink water 5. Eat healthy food` |
+| Write a short poem about the ocean. | `I heard a lot of people call me a "mulch." … The ocean is not a nice place. …` | `The ocean has always been a place where you can explore the ocean. …` (prose, not a poem) |
+| Explain what a computer is to a five-year-old. | `There are three main computer programming languages: Java, Java, and Python. …` | `A computer is a machine that can take a human, a human, and a machine …` (loops, hits the 200-token cap) |
+
+- **Takeaway:** both stages did what their losses say: SFT taught the chat format (ends its turn, answers instead of
+  continuing the prompt); DPO learned UltraFeedback's preferences on unseen pairs (67% accuracy, margin +0.58). On
+  these 4 prompts DPO didn't make the answers better: two got loopier, and it ended its turn less often (75% → 50%),
+  the same length bias as E2.3. Facts and reasoning stay at 124M level. Four prompts with one sample each is
+  anecdotal; `scripts/eval_chat.py` on 50 held-out prompts would settle it (needs the two checkpoints, ~3 GB).
+- The notebook's last cell (chat demo) failed with `No module named 'minillm'`: a `pip install -e` is only seen by
+  new Python processes, and every earlier step ran as a subprocess. Both checkpoints were saved before it. The
+  notebook now adds `/tmp/minillm/src` to `sys.path`.
