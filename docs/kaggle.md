@@ -1,6 +1,6 @@
 # Running on Kaggle from the command line
 
-Free Kaggle: 2× T4, ~30 GPU-hours/week, 12 h max per run. `notebooks/kaggle_train_124m.ipynb` does the work; these
+Free Kaggle: 2× T4, ~30 GPU-hours/week, 12 h max per run. `notebooks/kaggle_train.ipynb` does the work; these
 commands push and follow it from the laptop with the official Kaggle CLI (`pip install kaggle`, not in requirements.txt:
 it's a tool, not a dependency of the code). `<user>` = your Kaggle username.
 
@@ -18,8 +18,8 @@ kaggle datasets create -p <dir>          # private unless --public
 
 **2. Notebook → run** (each push = one new version = one session, "Save & Run All")
 ```bash
-# <dir2>/ has kaggle_train_124m.ipynb and kernel-metadata.json:
-# {"id": "<user>/minillm-gpt2-124m", "title": "minillm-gpt2-124m", "code_file": "kaggle_train_124m.ipynb",
+# <dir2>/ has kaggle_train.ipynb and kernel-metadata.json:
+# {"id": "<user>/minillm-gpt2-124m", "title": "minillm-gpt2-124m", "code_file": "kaggle_train.ipynb",
 #  "language": "python", "kernel_type": "notebook", "is_private": true, "enable_gpu": true, "enable_internet": true,
 #  "dataset_sources": ["<user>/minillm-code"], "kernel_sources": [], "competition_sources": []}
 kaggle kernels push -p <dir2> --accelerator NvidiaTeslaT4      # NvidiaTeslaT4 = "GPU T4 x2"

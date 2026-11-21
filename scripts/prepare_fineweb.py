@@ -3,6 +3,7 @@
 Run (test size first!):
   python scripts/prepare_fineweb.py --num_tokens 50_000_000           # ~55M tokens, ~110 MB on disk
   python scripts/prepare_fineweb.py --num_tokens 10_000_000_000       # full sample-10BT: ~20 GB on disk
+  python scripts/prepare_fineweb.py --skip_tokens 2_500_000_000 --num_tokens 5_100_000_000   # the next 5.1B, unseen
 
 Output (--out_dir, default data/fineweb_edu/, gitignored):
   val_000000.bin                 the first `--val_tokens` tokens of the stream (held out)
@@ -12,6 +13,9 @@ Output (--out_dir, default data/fineweb_edu/, gitignored):
 Each document is prefixed with GPT-2's <|endoftext|> token (50256), so the model learns where one document
 ends and an unrelated one begins. A document that overflows a shard is cut off at the shard end (its
 remainder is dropped), so no document is ever split between val and train.
+`--skip_tokens N` reads the first N train tokens exactly as a run with `--num_tokens N` would (same `--shard_size`),
+writes nothing for them, and starts the train shards at the next document: data a smaller model never saw. The val
+shard is the same in every run.
 
 Streaming: `datasets` downloads the parquet files lazily while we iterate, so nothing beyond what we
 consume is downloaded and we never hold the whole dataset in RAM.
@@ -46,6 +50,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--num_tokens", type=int, default=50_000_000, help="train tokens to write")
     p.add_argument("--val_tokens", type=int, default=10_000_000)
+    p.add_argument("--skip_tokens", type=int, default=0,
+                   help="train tokens already used by an earlier run (same --shard_size as that run): read, not written")
     p.add_argument("--shard_size", type=int, default=100_000_000)
     p.add_argument("--dataset", default="HuggingFaceFW/fineweb-edu")
     p.add_argument("--subset", default="sample-10BT")
@@ -60,12 +66,12 @@ def main():
     ds = load_dataset(args.dataset, name=args.subset, split="train", streaming=True)
     stream = doc_tokens(ds, enc, batch_docs=256, threads=args.threads)
 
-    n_train_shards = -(-args.num_tokens // args.shard_size)  # ceil division
-    plan = [("val", 0, args.val_tokens)] + [
-        ("train", i, min(args.shard_size, args.num_tokens - i * args.shard_size)) for i in range(n_train_shards)
-    ]
+    def shards(split, n):
+        return [(split, i, min(args.shard_size, n - i * args.shard_size)) for i in range(-(-n // args.shard_size))]
+
+    plan = [("val", 0, args.val_tokens)] + shards("skip", args.skip_tokens) + shards("train", args.num_tokens)
     stats, n_docs, t0 = [], 0, time.time()
-    bar = tqdm(total=args.val_tokens + args.num_tokens, unit="tok", unit_scale=True)
+    bar = tqdm(total=args.val_tokens + args.skip_tokens + args.num_tokens, unit="tok", unit_scale=True)
     for split, idx, size in plan:
         buf = np.empty(size, dtype=np.uint16)
         fill = 0
@@ -78,8 +84,9 @@ def main():
             if fill == size:
                 break  # shard full; rest of this document is dropped
         path = OUT / f"{split}_{idx:06d}.bin"
-        buf[:fill].tofile(path)
-        stats.append({"file": path.name, "tokens": fill})
+        if split != "skip":
+            buf[:fill].tofile(path)
+            stats.append({"file": path.name, "tokens": fill})
         if fill < size:
             print(f"\ndataset exhausted early in {path.name}")
             break
@@ -88,11 +95,12 @@ def main():
     total = sum(s["tokens"] for s in stats)
     meta = {"tokenizer": "gpt2", "vocab_size": enc.n_vocab, "eot_token": enc.eot_token,
             "dataset": args.dataset, "subset": args.subset, "num_docs": n_docs, "total_tokens": total,
+            "skip_tokens": args.skip_tokens,
             "shards": stats}
     (OUT / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
 
     print(f"\ndone in {time.time() - t0:.0f}s -> {OUT}")
-    print(f"documents: {n_docs:,} | tokens: {total:,} | avg tokens/doc: {total / n_docs:,.0f}")
+    print(f"documents read: {n_docs:,} | tokens written: {total:,} | avg tokens/doc: {(total + args.skip_tokens) / n_docs:,.0f}")
     for s in stats:
         print(f"  {s['file']}: {s['tokens']:,} tokens ({s['tokens'] * 2 / 1e6:.0f} MB)")
 

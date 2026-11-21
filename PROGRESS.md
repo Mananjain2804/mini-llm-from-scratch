@@ -18,6 +18,7 @@
 | M2.2 SFT | ✅ Done (2026-11-18) | `sft.py` + `prepare_sft_data.py` (Dolly-15k, CC BY-SA 3.0: 14,515 train / 296 val). CPU demo on GPT-2 124M (0.18 epochs, 36 min): held-out loss 2.95 → **2.63**; on 50 held-out prompts the model ends its turn **82%** of the time (base: 0%), echoes the prompt 0% (base: 24%), median answer 21 tokens (base: always cut at 128). Right format, weak content (expected at 124M). `pytest` 36 passed |
 | M2.3 DPO | ✅ Done (2026-11-18) | `dpo.py` (DPO loss from scratch, frozen reference, resumable) + `prepare_dpo_data.py` (UltraFeedback binarized, MIT: 29,505 train / 964 val pairs <= 512 tokens). CPU demo, 400 pairs on top of E2.2's SFT model: held-out **reward margin 0 → +0.253 → +0.302**, reward accuracy **63%**, val loss 0.693 → 0.614; answers ~2x longer (median 21 → 40 tokens: DPO length bias). SFT-vs-DPO samples in experiments.md (E2.3). `pytest` 40 passed |
 | M2.4 Demo | ✅ Done (2026-11-18) | `python -m minillm.app --ckpt=...` serves a Gradio chat on 127.0.0.1:7860 (local only, analytics off). Verified in a browser: multi-turn chat works end to end |
+| S1 Llama-style 253M (scale-up 1/3) | 🟡 In progress (2026-11-21) | `configs/llama_250m.yaml`: 16 layers × 1024, RoPE + RMSNorm + SwiGLU, 253,133,824 params; 9,650 steps = 5.06B FineWeb-Edu tokens the 124M never saw (`prepare_fineweb.py --skip_tokens`, tested: skipping reproduces the next shard byte for byte). CPU test: trains, saves (3.0 GB), resumes. Kaggle: ~87 GPU-h on 2× T4 |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -116,7 +117,7 @@
 - **M2.4:** `gradio==6.32.0` added (plan-specified). The demo binds to 127.0.0.1 only, no public share link, Gradio
   analytics off. No KV cache yet: each new token re-reads the whole conversation (~10 s per short answer on CPU).
   KV cache + streaming belong to Phase 4 (deploy). Colab notebook gained Part C (SFT + DPO on the GPU + SFT-vs-DPO samples).
-- **2026-11-18, GPU route (user decision): free Kaggle/Colab.** Added `notebooks/kaggle_train_124m.ipynb` (2× T4 DDP,
+- **2026-11-18, GPU route (user decision): free Kaggle/Colab.** Added `notebooks/kaggle_train.ipynb` (2× T4 DDP,
   2.5B tokens over ~2 sessions; data + checkpoint carried between sessions as the notebook's output, since Kaggle has no
   Drive) and `max_hours` in `train.py` (save + stop cleanly before Kaggle's 12 h limit; rank 0 decides and broadcasts so
   DDP ranks stop on the same step; tested incl. the 2-process path). Code reaches Kaggle/Colab as a zip instead of a
@@ -151,6 +152,12 @@
   124M-level content; DPO made 2 of 4 sample answers loopier. The notebook's final demo cell failed on an import
   (`pip install -e` isn't seen by the running kernel), after both checkpoints were saved; fixed. GPU quota left this
   week: 20.7 h (resets 2026-11-28 05:30 local).
+
+- **2026-11-21, scale-up plan (user decision):** instead of Phase 3 now, grow the model step by step: 253M → 537M
+  → 1.02B, each Chinchilla-sized (20 tokens/param: 5.1B / 10.7B / 20.3B tokens) on FineWeb-Edu text no smaller model
+  saw, same val text for all. Free 2× T4 time: ~87 h / ~386 h / ~1,345 h; 500M and 1B likely need a rented GPU
+  (decide after 250M). Phase 3 moves to the end, on the biggest model. Kaggle: our account plus a teammate's, taking
+  turns on one run. `kaggle_train_124m.ipynb` became `kaggle_train.ipynb` (model chosen by `NAME`).
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).

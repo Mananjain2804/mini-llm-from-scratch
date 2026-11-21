@@ -75,10 +75,10 @@ Full training needs a GPU. Free options take the code as a zip, so nothing has t
 ```bash
 git archive --format=zip -o minillm_code.zip HEAD    # the code only (no data/checkpoints), ~0.3 MB
 ```
-- **Free, Kaggle (recommended free path):** [notebooks/kaggle_train_124m.ipynb](notebooks/kaggle_train_124m.ipynb).
-  2× T4, 2.5B tokens in ~2 sessions of ~10.5 h (30 GPU-h/week quota). Upload the zip as a private Kaggle Dataset;
-  each session carries the checkpoint forward as the notebook's output (the data is re-prepared, ~15 min), and
-  training stops itself 2 h before Kaggle's 12 h limit (`--max_hours`). Instructions are in the notebook's first cell. Can also run Phase 2.
+- **Free, Kaggle (recommended free path):** [notebooks/kaggle_train.ipynb](notebooks/kaggle_train.ipynb).
+  2× T4, sessions of ~10.5 h (30 GPU-h/week quota): the 124M took 4, the 253M needs ~9. Upload the zip as a private
+  Kaggle Dataset; each session carries the checkpoint forward as the notebook's output, the data comes from
+  `notebooks/kaggle_prepare_data.ipynb` (CPU only), and training stops itself 2 h before Kaggle's 12 h limit. Instructions are in the notebook's first cell. Can also run Phase 2.
 - **Free, Colab:** [notebooks/colab_train_124m.ipynb](notebooks/colab_train_124m.ipynb), a T4 run of 2.5B tokens, with data
   and checkpoints on Google Drive (put the zip at `MyDrive/minillm/minillm_code.zip`). Re-running the training cell
   resumes after a disconnect. Good for the quick char-model GPU check (Part A) and Phase 2 (Part C).

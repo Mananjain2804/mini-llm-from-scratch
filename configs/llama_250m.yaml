@@ -1,0 +1,52 @@
+# Llama-style 253M on FineWeb-Edu (scale-up step 1 of 124M -> 250M -> 500M -> 1B). GPU only.
+#
+# 20 tokens/parameter (Chinchilla), as the 124M got: 9,650 steps x 524,288 = 5.06B tokens, all unseen by the 124M:
+#   python scripts/prepare_fineweb.py --skip_tokens 2_500_000_000 --num_tokens 5_100_000_000
+# 2x T4 (Kaggle): ~16k tok/s expected (the 124M's measured FLOP/s), ~87 h = ~9 sessions. 1x A100: ~19 h.
+
+out_dir: checkpoints/llama_250m
+data_dir: data/fineweb_edu
+tokenizer: gpt2
+data_order: sequential   # one pass: every token seen once
+
+# model: 16 layers x 1024 wide, 16 heads of 64; M1.4's best combination (RoPE + RMSNorm + SwiGLU), no biases
+vocab_size: 50304
+block_size: 1024
+n_layer: 16
+n_head: 16
+n_embd: 1024
+dropout: 0.0
+bias: false
+use_flash: true
+pos_emb: rope
+norm: rmsnorm
+mlp: swiglu
+n_kv_head: 0
+qk_norm: false
+
+# optimization: GPT-3's recipe; peak lr between its 125M (6e-4) and 350M (3e-4) rows
+batch_size: 4            # micro-batch per GPU. T4 16GB: 4. A100 80GB: 32 (then grad_accum_steps 16)
+grad_accum_steps: 128    # total across GPUs: 4 x 1024 x 128 = 524,288 tokens/step
+max_iters: 9650
+lr: 4.0e-4
+min_lr: 4.0e-5
+warmup_iters: 360        # same warmup fraction as the 124M runs (715 / 19,073)
+lr_decay_iters: 9650
+weight_decay: 0.1
+beta1: 0.9
+beta2: 0.95
+grad_clip: 1.0
+dtype: auto              # bf16 on Ampere+, fp16 + GradScaler on T4
+compile: true
+
+# logging / eval / checkpointing
+log_interval: 10
+eval_interval: 100       # ~55 min on 2x T4; also the checkpoint interval (~3 GB each)
+eval_iters: 40           # 40 x 4 x 1024 = 164k val tokens per estimate (same as the 124M's 20 x 8 x 1024)
+sample_len: 64
+resume: true
+max_hours: 0
+wandb: false
+wandb_project: minillm
+seed: 1337
+device: auto

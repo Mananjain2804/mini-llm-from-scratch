@@ -74,7 +74,7 @@ Every training run worth remembering: config, result, notes. Newest at the botto
 - **Takeaway:** pipeline correct end to end. The real run needs a GPU: at 2.2k tok/s, 2.5B tokens would take ~13 years on this CPU.
 
 ### E1.3b — GPT-2 124M on GPU (Kaggle, 2× T4) — ✅ val 3.351 at 2.5B tokens (target ≈ 3.5)
-- `notebooks/kaggle_train_124m.ipynb`: 2.5B FineWeb-Edu tokens = 4,768 steps of 524,288 tokens, GPT-2 architecture,
+- `notebooks/kaggle_train.ipynb`: 2.5B FineWeb-Edu tokens = 4,768 steps of 524,288 tokens, GPT-2 architecture,
   fp16 + GradScaler, `torch.compile`, DDP on 2 T4s (micro 8×1024, accum 32 per GPU), lr 6e-4, warmup 178 steps.
 - Target: val ≈ 3.5 at 2.5B tokens (≈ 3.3 needs the 10B run); OpenAI's GPT-2 124M scores 3.2643 on our val split.
 - **Speed:** 35,700–36,600 tok/s (14.3–14.7 s/step), MFU 23.5–24.1%.
@@ -349,7 +349,7 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   400 pairs on a CPU is a very small run; `configs/dpo.yaml` (16,000 pairs on a GPU) is the real one.
 
 ### E2.4 — SFT + DPO on our own 124M (E1.3b), Kaggle T4 (2026-11-21)
-- **Where:** the Phase 2 cell of `notebooks/kaggle_train_124m.ipynb` (`RUN_PHASE2 = True`), one T4, fp16. Full configs:
+- **Where:** the Phase 2 cell of `notebooks/kaggle_train.ipynb` (`RUN_PHASE2 = True`), one T4, fp16. Full configs:
   SFT `configs/sft.yaml` (Dolly-15k, 900 steps × 32 conversations ≈ 2 epochs, lr 1e-4), then DPO `configs/dpo.yaml`
   (UltraFeedback pairs ≤ 1,024 tokens: 48,027 train; 500 steps × 32 pairs = 16,000 pairs, 0.33 epochs, beta 0.1,
   lr 5e-6). SFT took 14 min, DPO 55 min; the whole session ~1.5 h including the base-model eval.
