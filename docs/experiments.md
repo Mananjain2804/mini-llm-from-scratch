@@ -73,7 +73,7 @@ Every training run worth remembering: config, result, notes. Newest at the botto
   the expected "unigram/bigram stage" of a language model.
 - **Takeaway:** pipeline correct end to end. The real run needs a GPU: at 2.2k tok/s, 2.5B tokens would take ~13 years on this CPU.
 
-### E1.3b — GPT-2 124M on GPU — *in progress (Kaggle, 2× T4)*
+### E1.3b — GPT-2 124M on GPU (Kaggle, 2× T4) — ✅ val 3.351 at 2.5B tokens (target ≈ 3.5)
 - `notebooks/kaggle_train_124m.ipynb`: 2.5B FineWeb-Edu tokens = 4,768 steps of 524,288 tokens, GPT-2 architecture,
   fp16 + GradScaler, `torch.compile`, DDP on 2 T4s (micro 8×1024, accum 32 per GPU), lr 6e-4, warmup 178 steps.
 - Target: val ≈ 3.5 at 2.5B tokens (≈ 3.3 needs the 10B run); OpenAI's GPT-2 124M scores 3.2643 on our val split.
@@ -94,7 +94,15 @@ Every training run worth remembering: config, result, notes. Newest at the botto
 | 2750 | 1.44B | 3.384 | 3.490 |
 | 2970 | 1.56B | 3.362 | 3.471 |
 | 3000 | 1.57B | 3.352 | 3.460 |
-| 3098 | 1.62B | 3.347 | **3.454** |
+| 3098 | 1.62B | 3.347 | 3.454 |
+| 3250 | 1.70B | 3.328 | 3.439 |
+| 3500 | 1.84B | 3.305 | 3.412 |
+| 3750 | 1.97B | 3.290 | 3.397 |
+| 4000 | 2.10B | 3.270 | 3.381 |
+| 4250 | 2.23B | 3.259 | 3.367 |
+| 4500 | 2.36B | 3.247 | 3.359 |
+| 4750 | 2.49B | 3.240 | 3.353 |
+| 4768 | 2.50B | 3.240 | **3.351** |
 
 - **Session 2** (2026-11-19 20:46) trained nothing: the data prep wrote all shards, then the process never exited
   (see `docs/kaggle.md`). Stopped by hand at 00:43 after ~4 GPU-h.
@@ -102,7 +110,32 @@ Every training run worth remembering: config, result, notes. Newest at the botto
   `/tmp`), then 2,970 → 3,098 (0.57 h, data mounted from `kaggle_prepare_data.ipynb`). Each loaded the previous
   checkpoint and continued the loss curve without a jump. Speed 33,600–34,100 tok/s (15.4–15.6 s/step), a little
   below session 1. A 0.5 h session in between skipped training: the notebook needs at least 0.5 h of budget.
-- **Session 3** after the quota reset (2026-11-21 05:30) finishes the run: 1,670 steps, ~7.2 h.
+- **Session 3** (2026-11-21, after the quota reset): 3,098 → 4,768 in 7.6 h (16.1–16.3 s/step, ~32.5k tok/s, MFU
+  ~21.5%). Pretraining total: 20.3 h of training over four sessions, plus ~4 GPU-h lost in session 2.
+- **Final: val 3.351 (train 3.240) after 4,768 steps = 2.50B tokens.** The ≈ 3.5 target was passed around step 2,500.
+  A power law fitted to steps 1,000–4,250 forecast 3.339; the curve flattened a bit more at the end of the cosine.
+- **Benchmarks** (`minillm.eval` at the end of the notebook, both models in the same run: Kaggle T4, autocast,
+  first 262,144 val tokens, full ARC-Easy and LAMBADA test sets):
+
+| model | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---:|---:|---:|---:|---:|---:|
+| OpenAI GPT-2 124M | 3.2773 | 26.5 | 0.4436 | 0.3868 | 0.3093 | 38.8 |
+| ours, E1.3b (2.5B FineWeb-Edu tokens) | 3.3085 | 27.3 | **0.4701** | **0.4078** | 0.1902 | 320.3 |
+
+- Against the E1.5 bars: **ARC-Easy ≥ 0.44 met**, +0.027 over GPT-2 (one score's standard error is ±0.010).
+  **Val ≤ 3.26 missed**: 0.031 behind GPT-2 on this text. **LAMBADA ≥ 0.33 missed by far** (0.19, ppl 320 vs 39).
+  LAMBADA asks for the last word of a novel's passage; FineWeb-Edu is filtered for educational pages and holds
+  little fiction, which is the likely reason. E1.5 expected it to be harder, not this much harder.
+- The 3.3085 here and the 3.351 in the training log measure different val text (first 262,144 tokens vs the fixed
+  random batches of `estimate_loss`).
+- **Precision caveat:** the notebook's eval ran in bf16, which the T4 only emulates. It moved GPT-2's own scores from
+  the CPU fp32 numbers of E1.5 (val 3.2643 → 3.2773, ARC 0.4381 → 0.4436, LAMBADA 0.3256 → 0.3093). Both rows above
+  ran the same way, so the comparison holds. `eval.py` now uses fp16 on T4s, like training. fp32 re-check of our
+  checkpoint on the CPU: pending.
+- **Samples** (prompt "The most important thing to understand about photosynthesis is that"): fluent, on-topic
+  sentences with wrong facts and loops: "the conversion of the molecule of carbon dioxide (CO2) to carbon dioxide
+  (CO2)", "a process that is not chemical, but rather an energy source that is not energy". Normal for a 124M base
+  model; the step-4,768 training sample reads the same way.
 
 ### E1.4 — Architecture ablations (M1.4)
 - **Command:** `python scripts/run_ablations.py` (config `configs/ablation.yaml`; results in `checkpoints/ablation/results.json`).
@@ -151,7 +184,7 @@ default architecture). Caveat: these are 0.8M-param, char-level, 3M-token result
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | OpenAI GPT-2 124M weights, **running in our `model.py`** | 124,439,808 | 1024 | **3.2643** | 26.2 | **0.4381** | 0.3817 | **0.3256** | **40.1** |
 | ours: CPU smoke (E1.3a, 0.6M training tokens) | 7,265,024 | 256 | 7.3431 | 1545.4 | 0.2694 | 0.2820 | 0.0000 | 1.7M |
-| ours: GPT-2 124M (E1.3b) | 124M | 1024 | *pending GPU run* | | | | | |
+| ours: GPT-2 124M (E1.3b) | 124,475,904 | 1024 | *fp32 re-check pending; T4 numbers in E1.3b* | | | | | |
 | *random guessing* | | | | | ~0.25 | ~0.25 | 0 | |
 
 - **Scorer check:** GPT-2's ARC-Easy acc (0.4381), LAMBADA acc (0.3256) and ppl (40.05) **match EleutherAI's

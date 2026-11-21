@@ -31,6 +31,7 @@ import torch.nn.functional as F
 
 from minillm.data import load_split
 from minillm.model import GPT, GPTConfig
+from minillm.train import pick_dtype
 from minillm.utils import get_device, load_checkpoint
 
 
@@ -131,7 +132,8 @@ def main():
 
     device = get_device() if args.device == "auto" else args.device
     device_type = "cuda" if device.startswith("cuda") else device
-    ctx = torch.autocast(device_type=device_type, dtype=torch.bfloat16) if device_type == "cuda" else nullcontext()
+    # fp16 on T4 (no bf16 hardware): emulated bf16 shifted GPT-2's scores (val +0.013, LAMBADA -0.016) on Kaggle
+    ctx = torch.autocast(device_type=device_type, dtype=pick_dtype("auto", device_type)) if device_type == "cuda" else nullcontext()
     enc = tiktoken.get_encoding("gpt2")
     arc, lam = load_benchmarks(args.bench) if args.bench >= 0 else ([], [])
 
