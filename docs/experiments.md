@@ -387,3 +387,44 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 - The notebook's last cell (chat demo) failed with `No module named 'minillm'`: a `pip install -e` is only seen by
   new Python processes, and every earlier step ran as a subprocess. Both checkpoints were saved before it. The
   notebook now adds `/tmp/minillm/src` to `sys.path`.
+
+## Scale-up — bigger models on new FineWeb-Edu text
+
+### E3.1 — Llama-style 253M (S1), Kaggle 2× T4 — 🟡 step 5,606 / 9,650, val 3.154
+- `configs/llama_250m.yaml`: 16 layers × 1024, RoPE + RMSNorm + SwiGLU, 253,133,824 params. 9,650 steps × 524,288
+  tokens = 5.06B tokens (FineWeb-Edu tokens 2.5B–7.6B: text the 124M never saw), same val split as E1.3b.
+- **Speed:** 16,500–16,800 tok/s (31.3–31.7 s/step), MFU ~22%: half the 124M's tokens/s for 2× the params.
+- Runs in ~10 h sessions alternating between our Kaggle account and a teammate's (30 GPU-h/week each); every session
+  resumes from the previous one's checkpoint (`kernel_sources`). Handoffs are pushed by a local script.
+
+| session | notebook | ran (local time) | steps | val at end |
+|---|---|---|---:|---:|
+| 1 | ours, main | Sat 21 Nov 17:42 → Sun 03:44 | 0 → 1,144 | 3.704 |
+| 2 | teammate, main | Sun 06:33 → 16:37 | 1,144 → 2,310 | 3.408 |
+| 3 | ours, main | Sun 20:01 → Mon 05:50 | 2,310 → 3,449 | 3.286 |
+| 4 | teammate, main | Mon 06:16 → 16:17 | 3,449 → 4,576 | 3.204 |
+| 5 | teammate, second notebook | Mon 19:37 → Tue ~04:50 | 4,576 → 5,606 | **3.154** |
+
+| step | tokens | train | val |
+|---:|---:|---:|---:|
+| 0 | 0 | 11.041 | 11.047 |
+| 500 | 262M | 4.423 | 4.434 |
+| 1000 | 524M | 3.739 | 3.787 |
+| 1500 | 786M | 3.531 | 3.566 |
+| 2000 | 1.05B | 3.427 | 3.464 |
+| 2500 | 1.31B | 3.342 | 3.385 |
+| 3000 | 1.57B | 3.281 | 3.329 |
+| 3500 | 1.84B | 3.231 | 3.285 |
+| 4000 | 2.10B | 3.193 | 3.244 |
+| 4500 | 2.36B | 3.166 | 3.211 |
+| 5000 | 2.62B | 3.132 | 3.184 |
+| 5500 | 2.88B | 3.105 | 3.157 |
+| 5606 | 2.94B | 3.103 | 3.154 |
+
+- **Vs the 124M:** after the same 2.5B tokens (step 4,800) val is **3.195**, vs E1.3b's 3.351 (3.308 with fp32 eval).
+  It passed OpenAI's GPT-2 124M (3.264 on our val) between steps 3,700 and 3,800 (~2.0B tokens).
+- **Ops lessons:** a notebook that lists itself in `kernel_sources` stays "Queued" forever (it waits for its own
+  run), so back-to-back sessions on one account use a second notebook. The Kaggle CLI silently ignores an expired
+  `KAGGLE_API_TOKEN` and acts as the `~/.kaggle` account, so the handoff script checks who it is first. A sleeping or
+  rebooting laptop delays handoffs (~6 h lost over 5 sessions) but never a running session.
+- Left: 4,044 steps (~35 h) after the quota reset on Sat 28 Nov 05:30.
