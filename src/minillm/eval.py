@@ -4,6 +4,8 @@ Run:  python -m minillm.eval --models gpt2 checkpoints/gpt2_124m/ckpt.pt
       python -m minillm.eval --models gpt2 --bench 500      (first 500 examples of each benchmark: quicker)
 
 `gpt2` / `gpt2-medium` / ... = OpenAI's released weights loaded into OUR GPT class (model.from_pretrained);
+`hf:<repo>` = any Hugging Face causal LM with its own tokenizer (e.g. hf:EleutherAI/pythia-160m): benchmarks always,
+val loss only if its tokenizer is GPT-2's (our val shard is GPT-2 token ids), with windows capped at 1,024 like ours;
 anything else is a path to one of our checkpoints (must use the gpt2 tokenizer).
 Prints a markdown results table. Benchmarks download from Hugging Face on first use (~2 MB, cached).
 
@@ -35,8 +37,38 @@ from minillm.train import pick_dtype
 from minillm.utils import get_device, load_checkpoint
 
 
+class HFModel(torch.nn.Module):
+    """A Hugging Face causal LM behind our GPT's interface: model(x, y) -> (logits, loss), .cfg, .num_params(),
+    plus .encode() for its own tokenizer."""
+
+    def __init__(self, repo):
+        super().__init__()
+        from types import SimpleNamespace
+
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        self.m = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.float32)
+        self.tok = AutoTokenizer.from_pretrained(repo)
+        c = self.m.config
+        n_pos = getattr(c, "max_position_embeddings", None) or getattr(c, "n_positions")
+        self.cfg = SimpleNamespace(block_size=min(n_pos, 1024))  # same windows as our 1024-context models
+
+    def num_params(self):
+        return sum(p.numel() for p in self.m.parameters())  # tied weights counted once, like GPT.num_params
+
+    def encode(self, s):
+        return self.tok.encode(s, add_special_tokens=False)
+
+    def forward(self, x, y=None):
+        logits = self.m(x).logits
+        loss = None if y is None else F.cross_entropy(logits.flatten(0, 1).float(), y.flatten(), ignore_index=-100)
+        return logits, loss
+
+
 def load_model(spec, device):
-    if spec.startswith("gpt2"):
+    if spec.startswith("hf:"):
+        model = HFModel(spec[3:])
+    elif spec.startswith("gpt2"):
         model = GPT.from_pretrained(spec)
     else:
         ck = load_checkpoint(spec)
@@ -138,13 +170,16 @@ def main():
     arc, lam = load_benchmarks(args.bench) if args.bench >= 0 else ([], [])
 
     rows = []
+    probe = "The quick brown fox, 1997: naïve café résumé!\n\tDone."
     for spec in args.models:
         model = load_model(spec, device)
-        r = dict(spec=spec, params=model.num_params(), T=model.cfg.block_size,
-                 loss=val_loss(model, args.data_dir, args.val_tokens, device, ctx))
+        menc = model if isinstance(model, HFModel) else enc
+        r = dict(spec=spec, params=model.num_params(), T=model.cfg.block_size)
+        if menc.encode(probe) == enc.encode(probe):  # val shard = GPT-2 ids: other tokenizers can't read it
+            r["loss"] = val_loss(model, args.data_dir, args.val_tokens, device, ctx)
         if arc:
-            r["arc"], r["arc_norm"], _ = multiple_choice(model, enc, arc, device, ctx)
-            r["lam"], r["lam_ppl"], _ = lambada(model, enc, lam, device, ctx)
+            r["arc"], r["arc_norm"], _ = multiple_choice(model, menc, arc, device, ctx)
+            r["lam"], r["lam_ppl"], _ = lambada(model, menc, lam, device, ctx)
         rows.append(r)
         print(r, flush=True)
 
@@ -154,8 +189,8 @@ def main():
     for r in rows:
         bench = [f"{r[k]:.4f}" if k in r else "n/a" for k in ("arc", "arc_norm", "lam")]  # ASCII: no em dash
         bench.append(f"{r['lam_ppl']:.1f}" if "lam_ppl" in r else "n/a")
-        print(f"| {r['spec']} | {r['params']:,} | {r['T']} | {r['loss']:.4f} | {math.exp(r['loss']):.1f} | "
-              + " | ".join(bench) + " |")
+        val = [f"{r['loss']:.4f}", f"{math.exp(r['loss']):.1f}"] if "loss" in r else ["n/a", "n/a"]
+        print(f"| {r['spec']} | {r['params']:,} | {r['T']} | " + " | ".join(val + bench) + " |")
 
 
 if __name__ == "__main__":

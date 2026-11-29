@@ -45,3 +45,21 @@ def test_scoring_crops_contexts_longer_than_the_model():
     model = GPT(GPTConfig(vocab_size=50, block_size=8, n_layer=1, n_head=2, n_embd=16)).eval()
     loss, count, greedy = score_continuations(model, list(range(20)), [[1, 2, 3], [4]], "cpu", torch.no_grad())
     assert count.tolist() == [3, 1] and loss.shape == greedy.shape == (2,) and (loss > 0).all()
+
+
+def test_hf_adapter_matches_our_gpt2():
+    """eval's hf: path (any Hugging Face LM) gives the same loss, logits and token ids as our own GPT-2 loader."""
+    import tiktoken
+
+    from minillm.eval import HFModel
+    from minillm.model import GPT
+
+    hf, ours = HFModel("gpt2").eval(), GPT.from_pretrained("gpt2").eval()
+    torch.manual_seed(0)
+    x, y = torch.randint(0, 50257, (2, 2, 32))
+    with torch.no_grad():
+        (la, a), (lb, b) = hf(x, y), ours(x, y)
+    assert torch.allclose(la, lb, atol=1e-3) and abs(a.item() - b.item()) < 1e-4
+    assert hf.cfg.block_size == 1024 and hf.num_params() == ours.num_params()
+    s = "Question: Which gas do plants take in?\nAnswer: carbon dioxide"
+    assert hf.encode(s) == tiktoken.get_encoding("gpt2").encode(s)
