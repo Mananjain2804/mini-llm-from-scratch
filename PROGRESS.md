@@ -18,7 +18,7 @@
 | M2.2 SFT | ✅ Done (2026-11-18) | `sft.py` + `prepare_sft_data.py` (Dolly-15k, CC BY-SA 3.0: 14,515 train / 296 val). CPU demo on GPT-2 124M (0.18 epochs, 36 min): held-out loss 2.95 → **2.63**; on 50 held-out prompts the model ends its turn **82%** of the time (base: 0%), echoes the prompt 0% (base: 24%), median answer 21 tokens (base: always cut at 128). Right format, weak content (expected at 124M). `pytest` 36 passed |
 | M2.3 DPO | ✅ Done (2026-11-18) | `dpo.py` (DPO loss from scratch, frozen reference, resumable) + `prepare_dpo_data.py` (UltraFeedback binarized, MIT: 29,505 train / 964 val pairs <= 512 tokens). CPU demo, 400 pairs on top of E2.2's SFT model: held-out **reward margin 0 → +0.253 → +0.302**, reward accuracy **63%**, val loss 0.693 → 0.614; answers ~2x longer (median 21 → 40 tokens: DPO length bias). SFT-vs-DPO samples in experiments.md (E2.3). `pytest` 40 passed |
 | M2.4 Demo | ✅ Done (2026-11-18) | `python -m minillm.app --ckpt=...` serves a Gradio chat on 127.0.0.1:7860 (local only, analytics off). Verified in a browser: multi-turn chat works end to end |
-| S1 Llama-style 253M (scale-up 1/3) | 🟡 In progress (2026-11-21) | `configs/llama_250m.yaml`: 16 layers × 1024, RoPE + RMSNorm + SwiGLU, 253,133,824 params; 9,650 steps = 5.06B FineWeb-Edu tokens the 124M never saw (`prepare_fineweb.py --skip_tokens`, tested: skipping reproduces the next shard byte for byte). CPU test: trains, saves (3.0 GB), resumes. Kaggle: ~87 GPU-h on 2× T4. **5 of ~9 sessions done: step 5,606 / 9,650, val 3.154** (124M at the same 2.5B tokens: 3.351); see E3.1 |
+| S1 Llama-style 253M (scale-up 1/3) | 🟡 In progress (2026-11-21) | `configs/llama_250m.yaml`: 16 layers × 1024, RoPE + RMSNorm + SwiGLU, 253,133,824 params; 9,650 steps = 5.06B FineWeb-Edu tokens the 124M never saw (`prepare_fineweb.py --skip_tokens`, tested: skipping reproduces the next shard byte for byte). CPU test: trains, saves (3.0 GB), resumes. Kaggle: ~87 GPU-h on 2× T4. **7 of ~9 sessions done: step 7,666 / 9,650, val 3.078** (124M at the same 2.5B tokens: 3.351; GPT-2 medium 2.987); see E3.1, E3.0 |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -162,6 +162,11 @@
 - **2026-11-24, S1 253M at step 5,606 / 9,650 (E3.1):** five ~10 h sessions across both accounts (Sat–Tue), val
   3.704 → 3.408 → 3.286 → 3.204 → **3.154**; beat OpenAI's GPT-2 124M (3.264) at ~2.0B tokens. Both accounts are out
   of GPU time until Sat 28 Nov 05:30; ~4 more sessions (~35 h) after that.
+
+- **2026-11-29, S1 at step 7,666 / 9,650 + reference models (E3.0):** sessions 6–7 (one Kaggle-wide queue
+  stall of 5 h 15 m), val **3.078**. `eval.py` now runs any Hugging Face model (`hf:<repo>`); 8 public 125M–410M
+  models scored on our benchmarks. The 253M already beats GPT-2 124M and GPT-Neo 125M on val; GPT-2 medium
+  (2.987) is next. SmolLM leads ARC-Easy by far (0.70 at 360M, 600B tokens of similar text).
 
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
