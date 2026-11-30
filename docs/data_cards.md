@@ -101,3 +101,19 @@ Every dataset (and later, base model) used in this repo: source, size, license, 
   train prompts that also appear in val dropped).
 - **Known issues:** GPT-4 ratings have their own biases (e.g. toward longer, more polite answers). Multilingual prompts
   mixed in (mostly English).
+
+## PG-19 books (E3.2, LAMBADA experiment)
+- **Source:** Hugging Face `emozilla/pg19`, a parquet copy of DeepMind's `deepmind/pg19` (the original uses a loading
+  script, which `datasets` 5 no longer runs). Streamed by `scripts/prepare_fineweb.py --dataset emozilla/pg19`; the
+  first 50M GPT-2 tokens of the train split (~500 books, in the dataset's order: the Bible and Shakespeare first).
+- **Creator:** Rae et al. (DeepMind), 2019: 28,602 Project Gutenberg books published before 1919.
+- **License:** **Apache 2.0** (dataset card, checked 2026-11-30); the books themselves are public domain.
+- **Why:** LAMBADA's passages come from novels; FineWeb-Edu has almost no fiction. PG-19 is old, public-domain prose,
+  so it can't contain LAMBADA's passages (BookCorpus, unpublished modern novels).
+
+## Cosmopedia `stories` (E3.2, LAMBADA experiment)
+- **Source:** Hugging Face `HuggingFaceTB/cosmopedia`, subset `stories`; the first 50M GPT-2 tokens, streamed.
+- **Creator:** Hugging Face (Ben Allal et al., 2024): synthetic stories written by Mixtral-8x7B-Instruct from web and
+  educational seed texts. Part of the corpus SmolLM trained on.
+- **License:** **Apache 2.0** (dataset card, checked 2026-11-30). Mixtral is Apache 2.0, so no output-use terms.
+- **Known issues:** synthetic: a narrow, upbeat house style ("Once upon a time...") and repeated story patterns.

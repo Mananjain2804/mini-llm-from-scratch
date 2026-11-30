@@ -107,7 +107,7 @@ def estimate_loss(model, splits, batch_size, block_size, eval_iters, device, ctx
 
 
 def main(argv=None):
-    cfg = load_config(argv)
+    cfg = load_config(argv, defaults={"init_from": None})  # init_from: checkpoint to continue pretraining from
 
     # --- Distributed Data Parallel (DDP) -------------------------------------------------------------
     # `torchrun` starts one process per GPU and sets RANK/LOCAL_RANK/WORLD_SIZE. Every process holds a full
@@ -174,6 +174,9 @@ def main(argv=None):
         else:
             set_rng_state(ck["rng"])  # exact, bit-identical continuation (tested)
         log.info(f"resumed from {ckpt_path} at step {start_step}")
+    elif cfg["init_from"]:  # continued pretraining: these weights, a fresh optimizer and lr schedule from step 0
+        raw_model.load_state_dict(load_checkpoint(cfg["init_from"])["model"])
+        log.info(f"initialized from {cfg['init_from']}")
     elif cfg["resume"]:
         log.info(f"resume=True but no checkpoint at {ckpt_path}; starting fresh")
 

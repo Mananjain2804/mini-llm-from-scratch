@@ -4,6 +4,8 @@ Run (test size first!):
   python scripts/prepare_fineweb.py --num_tokens 50_000_000           # ~55M tokens, ~110 MB on disk
   python scripts/prepare_fineweb.py --num_tokens 10_000_000_000       # full sample-10BT: ~20 GB on disk
   python scripts/prepare_fineweb.py --skip_tokens 2_500_000_000 --num_tokens 5_100_000_000   # the next 5.1B, unseen
+  python scripts/prepare_fineweb.py --dataset emozilla/pg19 --subset "" --val_tokens 0 --num_tokens 50_000_000
+                                    # any dataset with a `text` column (here: PG-19 books); no val shard
 
 Output (--out_dir, default data/fineweb_edu/, gitignored):
   val_000000.bin                 the first `--val_tokens` tokens of the stream (held out)
@@ -63,13 +65,14 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     enc = tiktoken.get_encoding("gpt2")
     assert enc.n_vocab < 2**16, "token IDs must fit in uint16"
-    ds = load_dataset(args.dataset, name=args.subset, split="train", streaming=True)
+    ds = load_dataset(args.dataset, name=args.subset or None, split="train", streaming=True)
     stream = doc_tokens(ds, enc, batch_docs=256, threads=args.threads)
 
     def shards(split, n):
         return [(split, i, min(args.shard_size, n - i * args.shard_size)) for i in range(-(-n // args.shard_size))]
 
-    plan = [("val", 0, args.val_tokens)] + shards("skip", args.skip_tokens) + shards("train", args.num_tokens)
+    val = [("val", 0, args.val_tokens)] if args.val_tokens else []
+    plan = val + shards("skip", args.skip_tokens) + shards("train", args.num_tokens)
     stats, n_docs, t0 = [], 0, time.time()
     bar = tqdm(total=args.val_tokens + args.skip_tokens + args.num_tokens, unit="tok", unit_scale=True)
     for split, idx, size in plan:

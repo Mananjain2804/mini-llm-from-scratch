@@ -54,6 +54,13 @@ def test_resume_matches_uninterrupted_run_exactly(tmp_path, data_order):
     assert math.isclose(a["val_loss"], b["val_loss"])
 
 
+def test_init_from_starts_from_those_weights(tmp_path):
+    base = train.main(args(tmp_path, "base", max_iters=30, eval_interval=30, lr_decay_iters=30))
+    ck = str(tmp_path / "base" / "ckpt.pt")
+    cont = train.main(args(tmp_path, "cont", max_iters=0, init_from=ck))  # max_iters=0: just the step-0 eval
+    assert math.isclose(cont["val"], base["val"]), (cont, base)  # same weights, same fixed eval batches
+
+
 def test_lr_schedule_shape():
     cfg = dict(warmup_iters=10, lr_decay_iters=100, lr=1.0, min_lr=0.1)
     assert math.isclose(train.get_lr(0, cfg), 0.1)  # warmup starts small

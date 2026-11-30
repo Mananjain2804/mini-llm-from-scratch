@@ -1,0 +1,12 @@
+# Continued pretraining ("anneal") of the finished 253M on a new data mix: the LAMBADA experiment (E3.2).
+# A layer on top of llama_250m.yaml (same model, batch and precision):
+#   torchrun ... -m minillm.train configs/llama_250m.yaml configs/anneal_250m.yaml --init_from=<253M ckpt.pt> --data_dir=<mix>
+# Weights from init_from; fresh optimizer, lr schedule from step 0. 400 steps x 524,288 = 210M tokens (~3.5 h on 2x T4).
+
+out_dir: checkpoints/anneal_250m
+data_order: random   # the mix dir holds shards of each source; random windows sample them in proportion to their tokens
+max_iters: 400
+lr: 1.0e-4           # 2.5x the 253M's final lr (4e-5), a quarter of its peak: enough to learn, little forgetting
+min_lr: 1.0e-5
+warmup_iters: 20
+lr_decay_iters: 400
