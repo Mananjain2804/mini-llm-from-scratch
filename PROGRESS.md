@@ -173,6 +173,12 @@
   0.257 (still our weak spot: fiction). Next: the 500M/1B compute decision (free 2× T4 ≈ 386 h for 537M; a
   rented GPU needs the user's OK), then Phase 3 on the biggest model.
 
+- **2026-12-01, LAMBADA anneal on the 253M (E3.2):** `train.py --init_from` continues pretraining from a checkpoint
+  (fresh optimizer and lr schedule; tested). 400 steps (210M tokens) at lr 1e-4 → 1e-5, two arms in parallel:
+  fiction (half FineWeb-Edu, a quarter each PG-19 books and Cosmopedia stories) raised LAMBADA **0.257 → 0.274**
+  (ppl 98.5 → 73.9) at a cost of val +0.026 and ARC-Easy −0.016; the FineWeb-Edu-only control got 0.266 (ppl 95.8)
+  with almost no cost. So about half the gain is the anneal itself, half the fiction.
+
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
 - ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). ~~Phase 2 on our own base~~ done (E2.4); Colab Part A for the char model

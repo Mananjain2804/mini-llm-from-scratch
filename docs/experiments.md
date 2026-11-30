@@ -500,3 +500,43 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   FineWeb-Edu tokens help, the missing fiction still shows.
 - Not run: Cerebras-GPT (111M/256M, Pile, GPT-2 tokenizer) is no longer on Hugging Face (repository not found);
   GPT-2 large (774M) skipped, its 3.2 GB download is over the plan's 2 GB ask-first limit.
+
+### E3.2 — LAMBADA anneal: continue the 253M on fiction (Kaggle 2× T4, 2026-12-01) — LAMBADA 0.257 → 0.274
+- **Question:** LAMBADA (novel passages) is the 253M's weak spot and FineWeb-Edu has almost no fiction. Does a
+  short continued-pretraining "anneal" on books and stories raise it, and what does it cost?
+- **Setup:** `notebooks/kaggle_anneal.ipynb`, `configs/llama_250m.yaml` + `configs/anneal_250m.yaml`,
+  `--init_from=` the final E3.1 checkpoint (step 9,650): same weights, fresh AdamW, lr 1e-4 (20 warmup) cosine to
+  1e-5, 400 steps × 524,288 = 210M tokens, random windows over a mix directory. Two arms, run in parallel on our
+  account and the teammate's:
+  - **fiction:** 100M FineWeb-Edu (replay, unseen by the 253M) + 50M PG-19 books + 50M Cosmopedia `stories`
+    (see `docs/data_cards.md`), tokenized in the notebook with `prepare_fineweb.py`.
+  - **control:** 200M FineWeb-Edu (replay) only: the same anneal without new kinds of text.
+- **Training log** (val = random batches of the FineWeb-Edu val shard; train = the arm's own mix):
+
+| step | fiction train | fiction val | control train | control val |
+|---:|---:|---:|---:|---:|
+| 0 | 3.1960 | 3.0465 | 2.9977 | 3.0465 |
+| 100 | 2.9352 | 3.0765 | 2.9835 | 3.0593 |
+| 200 | 2.8911 | 3.0754 | 2.9623 | 3.0578 |
+| 300 | 2.8668 | 3.0727 | 2.9483 | 3.0531 |
+| 400 | 2.8564 | 3.0699 | 2.9413 | 3.0501 |
+
+- **Final eval** (`eval.py`, fp16 on T4, same benchmarks as E3.0/E3.1):
+
+| model | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---:|---:|---:|---:|---:|---:|
+| 253M before (E3.1) | **3.0052** | **20.2** | **0.5354** | **0.4684** | 0.2571 | 98.5 |
+| + control anneal (FineWeb-Edu) | 3.0088 | 20.3 | 0.5320 | 0.4672 | 0.2661 | 95.8 |
+| **+ fiction anneal** | 3.0312 | 20.7 | 0.5198 | 0.4651 | **0.2740** | **73.9** |
+
+- **LAMBADA:** +0.017 acc in all, of which about half (+0.009) the control gets too: a fresh short anneal on more
+  FineWeb-Edu helps by itself. The fiction adds +0.008 acc (≈1.3 standard errors on 5,153 passages, so small) and
+  the clearer signal, last-word perplexity 95.8 → 73.9 (−23%). Still far behind the ~350M public models
+  (0.43–0.52), which saw 180–300B tokens with books in them.
+- **Cost:** FineWeb-Edu val +0.022 and ARC-Easy −0.012 vs the control (control vs before: +0.004, −0.003).
+  The re-warmed lr alone lifts val early (control 3.047 → 3.059 at step 100) and it falls back as lr decays.
+- **Samples:** "She opened the door and saw" → the fiction model writes dialogue-driven scenes ("'Good morning,
+  sir!' she said. 'What is it?'"); the control writes an encyclopedic biography. Photosynthesis: both still claim it
+  "requires the absence of light".
+- **Runtime:** fiction ~3.4 h (data prep ~6 min, 28.5–32 s/step, eval ~7 min), control ~3.9 h (33–37 s/step, slower
+  node). ~7.3 GPU-session hours in all.
