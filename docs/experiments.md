@@ -390,11 +390,12 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 
 ## Scale-up — bigger models on new FineWeb-Edu text
 
-### E3.1 — Llama-style 253M (S1), Kaggle 2× T4 — 🟡 step 7,666 / 9,650, val 3.078
+### E3.1 — Llama-style 253M (S1), Kaggle 2× T4 — ✅ val 3.005, ARC-Easy 0.535, LAMBADA 0.257
 - `configs/llama_250m.yaml`: 16 layers × 1024, RoPE + RMSNorm + SwiGLU, 253,133,824 params. 9,650 steps × 524,288
   tokens = 5.06B tokens (FineWeb-Edu tokens 2.5B–7.6B: text the 124M never saw), same val split as E1.3b.
 - **Speed:** 16,500–16,800 tok/s (31.3–31.7 s/step), MFU ~22%: half the 124M's tokens/s for 2× the params.
-  Sessions 6–7 got slower nodes: ~15,000 tok/s (35.0 s/step), MFU ~20%.
+  Sessions 6–7 got slower nodes: ~15,000 tok/s (35.0 s/step), MFU ~20%; sessions 8–9 faster ones: 17,200–18,300
+  tok/s (28.7–30.4 s/step), MFU 23–24%.
 - Runs in ~10 h sessions alternating between our Kaggle account and a teammate's (30 GPU-h/week each); every session
   resumes from the previous one's checkpoint (`kernel_sources`). Handoffs are pushed by a local script.
 
@@ -406,7 +407,9 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 | 4 | teammate, main | Mon 06:16 → 16:17 | 3,449 → 4,576 | 3.204 |
 | 5 | teammate, second notebook | Mon 19:37 → Tue ~04:50 | 4,576 → 5,606 | 3.154 |
 | 6 | teammate, main | Sun 29 Nov ~01:21 → ~11:24 (queued 5 h 15 m) | 5,606 → 6,646 | 3.110 |
-| 7 | ours, main | Sun 12:15 → 22:26 (queued 50 min) | 6,646 → 7,666 | **3.078** |
+| 7 | ours, main | Sun 12:15 → 22:26 (queued 50 min) | 6,646 → 7,666 | 3.078 |
+| 8 | teammate, main | Mon 30 Nov 01:14 → 11:13 (queued 2 h 45 m) | 7,666 → 8,842 | 3.055 |
+| 9 | ours, main | Mon 16:18 → 22:48, then the final eval | 8,842 → 9,650 | **3.046** |
 
 | step | tokens | train | val |
 |---:|---:|---:|---:|
@@ -428,6 +431,11 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 | 7000 | 3.67B | 3.042 | 3.096 |
 | 7500 | 3.93B | 3.027 | 3.082 |
 | 7666 | 4.02B | 3.021 | 3.078 |
+| 8000 | 4.19B | 3.014 | 3.073 |
+| 8500 | 4.46B | 3.003 | 3.060 |
+| 9000 | 4.72B | 2.994 | 3.053 |
+| 9500 | 4.98B | 2.989 | 3.047 |
+| 9650 | 5.06B | 2.987 | 3.046 |
 
 - **Vs the 124M:** after the same 2.5B tokens (step 4,800) val is **3.195**, vs E1.3b's 3.351 (3.308 with fp32 eval).
   It passed OpenAI's GPT-2 124M (3.264 on our val) between steps 3,700 and 3,800 (~2.0B tokens).
@@ -437,7 +445,25 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   rebooting laptop delays handoffs (~6 h lost over 5 sessions) but never a running session.
   On Sat 28 Nov every Kaggle GPU push queued for hours (test kernels with no inputs too, with or without
   `--accelerator`): session 6 waited 5 h 15 m. Queue time costs no GPU quota.
-- Left: 1,984 steps (~19.5 h at 35 s/step) after session 7.
+  The laptop's Modern Standby (07:45–16:14 Mon) held the session 8 → 9 handoff for 5 h.
+- **Total:** 9 sessions, ~86 GPU-session hours on 2× T4, Sat 21 → Mon 30 Nov (queues and handoffs included: 9 days).
+
+**Final eval** (the notebook's last cell, same session, fp16 on T4; GPT-2 124M re-scored alongside as a control):
+
+| model | params | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| OpenAI GPT-2 124M (control, T4 fp16) | 124M | 3.2645 | 26.2 | 0.4360 | 0.3805 | 0.3216 | 40.1 |
+| ours, GPT-2 124M (E1.3b, CPU fp32) | 124M | 3.3083 | 27.3 | 0.4722 | 0.4082 | 0.1929 | 320.0 |
+| **ours, Llama-style 253M (E3.1)** | 253M | **3.0052** | **20.2** | **0.5354** | **0.4684** | 0.2571 | 98.5 |
+
+- fp16 on T4 vs fp32 on CPU barely moves GPT-2 here (val 3.2645 vs 3.2643, ARC −0.002, LAMBADA −0.004), so these
+  numbers sit in the same table as E3.0's CPU runs.
+- **Vs the 124M:** val −0.30, ARC-Easy +0.063, LAMBADA +0.064 (ppl 320 → 99). Twice the params and twice the tokens.
+- The training log's val (3.0465) is 0.041 above `eval.py`'s (3.0052): other val batches, as for the 124M (3.351 vs
+  3.308).
+- **Samples** ("The most important thing to understand about photosynthesis is"): fluent, on-topic paragraphs with
+  wrong facts and loops: "it requires the absence of light to produce energy", a numbered list of "types of
+  photosynthesis" that repeats one line. Better grammar and structure than the 124M; facts still unreliable.
 
 ### E3.0 — Public models of similar size on our eval (reference for the scale-up), 2026-11-29
 - **Command:** `python -m minillm.eval --device cpu --models gpt2-medium hf:EleutherAI/gpt-neo-125m
@@ -450,7 +476,7 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 
 | model | params | training text | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
 |---|---:|---|---:|---:|---:|---:|---:|---:|
-| **ours, Llama-style 253M (E3.1, step 7,666 / 9,650)** | 253M | 4.0B FineWeb-Edu so far | **3.078**\* | 21.7 | after training | | | |
+| **ours, Llama-style 253M (E3.1, final)** | 253M | 5.1B FineWeb-Edu | 3.0052 | 20.2 | 0.5354 | 0.4684 | 0.2571 | 98.5 |
 | ours, GPT-2 124M (E1.3b) | 124M | 2.5B FineWeb-Edu | 3.3083 | 27.3 | 0.4722 | 0.4082 | 0.1929 | 320.0 |
 | OpenAI GPT-2 124M (E1.5) | 124M | WebText | 3.2643 | 26.2 | 0.4381 | 0.3817 | 0.3256 | 40.1 |
 | OpenAI GPT-2 medium | 355M | WebText | **2.9873** | 19.8 | 0.4907 | 0.4268 | 0.4298 | 18.3 |
@@ -462,14 +488,15 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 | Hugging Face SmolLM 135M | 135M | 600B SmolLM-Corpus | n/a | | 0.6162 | 0.5644 | 0.3769 | 32.3 |
 | Hugging Face SmolLM 360M | 362M | 600B SmolLM-Corpus | n/a | | **0.7008** | **0.6460** | 0.4576 | 16.3 |
 
-- **Val loss:** the 253M at step 7,666 already beats every ~125M model with GPT-2's tokenizer (GPT-2 124M 3.264,
-  GPT-Neo 3.215). GPT-2 medium (355M, 2.987) is the one left, 0.09 ahead with 1,984 steps to go.
-  \*The 253M's number is the training log's val estimate (other val batches, fp16 on T4), not this script: for the
-  124M the log said 3.351 where `eval.py` said 3.308, so its final `eval.py` number is likely a little lower.
-- **ARC-Easy:** at 124M our 0.472 beat GPT-2, GPT-Neo, Pythia and OPT (0.435–0.438), on 2.5B tokens vs their
-  180–300B. SmolLM is far ahead (0.616 / 0.701): its 600B-token corpus is FineWeb-Edu itself plus synthetic
+- **Val loss:** the final 253M (3.005) beats every ~125M model with GPT-2's tokenizer (GPT-2 124M 3.264, GPT-Neo
+  3.215) and ends 0.018 behind GPT-2 medium (355M, 2.987). This val text is FineWeb-Edu, our training
+  distribution, which favours us. The 253M row is from the Kaggle eval (fp16 on T4, see E3.1).
+- **ARC-Easy:** the 253M's 0.535 beats GPT-2 medium (0.491), Pythia 410M (0.519) and OPT 350M (0.440), all
+  bigger; Pythia and OPT saw 36–60× more tokens. At 124M our 0.472 already beat GPT-2, GPT-Neo, Pythia and OPT
+  (0.435–0.438), on 2.5B tokens vs their 180–300B. SmolLM is far ahead (0.616 / 0.701): its 600B-token corpus is FineWeb-Edu itself plus synthetic
   textbooks (Cosmopedia) and Python, i.e. our data recipe at ~100× the tokens.
 - **LAMBADA** (fiction) is our weak spot: our 124M gets 0.19 vs 0.33–0.38 for every other ~125M model. At ~350M the
-  Pile-trained Pythia 410M leads (0.516). The 253M's score here is the open question.
+  Pile-trained Pythia 410M leads (0.516). The 253M improves to 0.257 (ppl 98.5) but stays last but one: more
+  FineWeb-Edu tokens help, the missing fiction still shows.
 - Not run: Cerebras-GPT (111M/256M, Pile, GPT-2 tokenizer) is no longer on Hugging Face (repository not found);
   GPT-2 large (774M) skipped, its 3.2 GB download is over the plan's 2 GB ask-first limit.
