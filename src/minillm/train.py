@@ -43,12 +43,18 @@ def get_lr(step, cfg):
     are also empty. Starting with a tiny LR and ramping up avoids an early blow-up.
     Cosine decay: big steps early to make fast progress, then progressively smaller steps so the model can
     settle into a good minimum instead of bouncing around it.
+    `wsd_decay_iters` = N > 0 instead holds `lr` flat after warmup and decays only over the last N steps before
+    `lr_decay_iters` ("warmup-stable-decay", 1 - sqrt shape): a long run can end at any step by setting
+    lr_decay_iters and max_iters there on resume, with no commitment to its length up front.
     """
     warmup, decay_iters, lr, min_lr = cfg["warmup_iters"], cfg["lr_decay_iters"], cfg["lr"], cfg["min_lr"]
     if step < warmup:
         return lr * (step + 1) / warmup
     if step >= decay_iters:
         return min_lr
+    if n := cfg.get("wsd_decay_iters"):
+        progress = max(0.0, (step - (decay_iters - n)) / n)  # 0 until the decay starts, then -> 1
+        return min_lr + (1.0 - math.sqrt(progress)) * (lr - min_lr)
     progress = (step - warmup) / (decay_iters - warmup)  # 0 -> 1
     return min_lr + 0.5 * (1.0 + math.cos(math.pi * progress)) * (lr - min_lr)
 
@@ -107,7 +113,8 @@ def estimate_loss(model, splits, batch_size, block_size, eval_iters, device, ctx
 
 
 def main(argv=None):
-    cfg = load_config(argv, defaults={"init_from": None})  # init_from: checkpoint to continue pretraining from
+    cfg = load_config(argv, defaults={"init_from": None,  # checkpoint to continue pretraining from
+                                      "wsd_decay_iters": 0})  # see get_lr
 
     # --- Distributed Data Parallel (DDP) -------------------------------------------------------------
     # `torchrun` starts one process per GPU and sets RANK/LOCAL_RANK/WORLD_SIZE. Every process holds a full

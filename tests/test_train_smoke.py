@@ -69,6 +69,11 @@ def test_lr_schedule_shape():
     assert math.isclose(train.get_lr(55, cfg), 0.55)  # halfway: midpoint of lr and min_lr
     assert math.isclose(train.get_lr(100, cfg), 0.1) and math.isclose(train.get_lr(500, cfg), 0.1)
 
+    wsd = dict(cfg, wsd_decay_iters=40)  # flat until step 60, then 1 - sqrt down to min_lr at 100
+    assert math.isclose(train.get_lr(9, wsd), 1.0) and math.isclose(train.get_lr(60, wsd), 1.0)
+    assert math.isclose(train.get_lr(70, wsd), 0.55)  # a quarter in: 1 - sqrt(0.25) = half way
+    assert math.isclose(train.get_lr(100, wsd), 0.1)
+
 
 def test_gpt2_124m_config_smoke_on_cpu(tmp_path):
     """The real gpt2_124m.yaml (sequential sharded data, GPT-2 tokenizer, vocab 50304), shrunk via overrides."""
