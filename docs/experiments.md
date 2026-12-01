@@ -572,3 +572,43 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
 - **Samples:** "She opened the door and saw" → 19th-century-novel dialogue ("'Good-by, madam!' she said. 'I must
   thank you.'"). Photosynthesis is still "requires the absence of light" in the first sample: facts unchanged.
 - **Runtime:** 7.4 h on our account (data prep ~3 min, 32 s/step after a 36 s start, eval ~10 min).
+
+### E3.4 — Warmup-stable-decay test: lr 3e-4 held flat (Kaggle 2× T4, 2026-12-02) — worse on every metric
+- **Why:** the long 253M continuation will use a warmup-stable-decay schedule (`--wsd_decay_iters`, tested in
+  `test_lr_schedule_shape`) so it can stop in any week. This test picks its stable lr.
+- **Setup:** `notebooks/kaggle_anneal.ipynb` with `ARM = 'wsd'`, on the teammate's account. `--init_from=` the 253M,
+  exactly the E3.2 control's data: FineWeb-Edu shards 0 and 1 (200M tokens, random windows; the 253M's first two
+  shards, seen once at the start of its run). 400 steps (210M tokens): lr warmup 50 steps to **3e-4** (0.75× the
+  253M's peak), flat to step 300, then 1 − sqrt decay over the last 100 steps to 3e-5. Only the schedule differs from
+  the control (1e-4 cosine, 20 warmup).
+- **Training log** (val = random batches of the FineWeb-Edu val shard; same data and batches as the control):
+
+| step | 0 | 100 | 200 | 300 | 400 |
+|---|---:|---:|---:|---:|---:|
+| lr (WSD) | warmup | 3e-4 | 3e-4 | 3e-4 | 3e-5 |
+| train, WSD | 2.9977 | 3.0180 | 2.9938 | 2.9717 | 2.9044 |
+| val, WSD | 3.0465 | 3.1171 | 3.1366 | 3.1477 | 3.1093 |
+| train, control (E3.2) | 2.9977 | 2.9835 | 2.9623 | 2.9483 | 2.9413 |
+| val, control (E3.2) | 3.0465 | 3.0593 | 3.0578 | 3.0531 | 3.0501 |
+
+- **Final eval** (`eval.py`, fp16 on T4):
+
+| model | lr schedule | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 253M before (E3.1) | — | **3.0052** | **20.2** | **0.5354** | **0.4684** | 0.2571 | 98.5 |
+| + control anneal (E3.2) | 1e-4 cosine | 3.0088 | 20.3 | 0.5320 | 0.4672 | **0.2661** | **95.8** |
+| **+ WSD test (E3.4)** | 3e-4 flat, 100-step decay | 3.0694 | 21.5 | 0.5181 | 0.4625 | 0.2525 | 115.3 |
+
+- **Re-warming to 3e-4 is costly and the rise had not stopped:** val +0.071, +0.020, +0.011 per 100 flat steps
+  (3.047 → 3.148); the control never rose more than 0.013. The 100-step decay won back 0.038 of the 0.101. Final:
+  val +0.064, ARC-Easy −0.017, LAMBADA −0.005 (ppl +17) vs the 253M; worse than the control on every metric.
+- **Confound, a small repeated pool:** both arms read the same 200M tokens about once. At 3e-4 train loss on that
+  pool fell 0.093 while val rose 0.063 (train–val gap 0.049 → 0.205; control 0.109), so part of the rise is the model
+  fitting these 200M tokens. The long run reads ~23B new tokens once, so this test overstates its cost, by an amount
+  it cannot measure.
+- **For the long run:** stable lr **2e-4** (half the 253M's peak; a judgment call between this test and the
+  control's 1e-4, which cost nothing but barely moved), decay over the last ~10–15% of the steps rather than a fixed
+  100, and watch stable-phase val: until new data pays back the re-warm it stays above its step-0 value, and a run
+  stopped before then ends worse than the 253M even after its decay. If it is not back below by the end of the first
+  week, lower the lr.
+- **Runtime:** ~3.5 h on the teammate's account (27.8 s/step, the fastest node yet; eval ~10 min).

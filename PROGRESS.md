@@ -184,6 +184,15 @@
   val 3.058 (+0.053 vs the 253M). Diminishing returns: +0.007 for 2× the tokens of E3.2's +0.017. Our Kaggle GPU
   quota is ~2 h until the Sat 5 Dec reset.
 
+- **2026-12-02, WSD schedule test (E3.4):** `train.py --wsd_decay_iters` (warmup-stable-decay; tested) lets a long
+  run end in any week. Test on the teammate's account, the 253M with E3.2's control data: lr 3e-4 held flat, then a
+  100-step decay → val 3.069 (+0.064), ARC-Easy 0.518, LAMBADA 0.252, worse than the 253M on every metric; val was
+  still rising when the decay began. Partly a test artifact (a 200M-token pool read about once, which the model fit).
+  **Next run: continue the 253M** (chosen over the 537M: same GPU-hours and predicted loss, but it builds on the
+  model we have and can stop in any week): ~85% FineWeb-Edu it never saw + ~15% books and stories, mixed inside the
+  shards and read in order; WSD at stable lr **2e-4** (lowered from 3e-4 after this test), decay over the last
+  ~10–15% of the steps. Starts after the Sat 5 Dec quota reset; data prep (CPU) before then.
+
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
 - ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). ~~Phase 2 on our own base~~ done (E2.4); Colab Part A for the char model
