@@ -540,3 +540,35 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   "requires the absence of light".
 - **Runtime:** fiction ~3.4 h (data prep ~6 min, 28.5–32 s/step, eval ~7 min), control ~3.9 h (33–37 s/step, slower
   node). ~7.3 GPU-session hours in all.
+
+### E3.3 — Second fiction anneal: 800 more steps, ~75% unseen fiction (Kaggle 2× T4, 2026-12-01) — LAMBADA 0.281
+- **Setup:** `notebooks/kaggle_anneal.ipynb` with `ARM = 'fiction2'`: `--init_from=` E3.2's fiction checkpoint,
+  fresh AdamW, lr 1e-4 (20 warmup) cosine to 1e-5 over 800 steps (419M tokens), `--max_hours=7.5` (not reached).
+  Mix: FineWeb-Edu 100M (the 253M's second replay shard, which the fiction arm never saw) + the **next** 150M tokens of PG-19
+  (1,962 books) and of Cosmopedia `stories` (369,211 stories), `prepare_fineweb.py --skip_tokens 50_000_000`, so
+  no book or story repeats E3.2's. ~75% fiction by tokens.
+- **Training log** (val = random batches of the FineWeb-Edu val shard):
+
+| step | 0 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| train (mix) | 2.9208 | 2.8703 | 2.8322 | 2.8034 | 2.7817 | 2.7683 | 2.7554 | 2.7478 | 2.7423 |
+| val | 3.0699 | 3.0950 | 3.0999 | 3.1029 | 3.1024 | 3.1016 | 3.0989 | 3.0975 | 3.0970 |
+
+- **Final eval** (`eval.py`, fp16 on T4):
+
+| model | tokens after the 253M | val loss | perplexity | ARC-Easy acc | acc_norm | LAMBADA acc | LAMBADA ppl |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 253M before (E3.1) | 0 | **3.0052** | **20.2** | **0.5354** | 0.4684 | 0.2571 | 98.5 |
+| + control anneal (E3.2) | 210M | 3.0088 | 20.3 | 0.5320 | 0.4672 | 0.2661 | 95.8 |
+| + fiction anneal (E3.2) | 210M | 3.0312 | 20.7 | 0.5198 | 0.4651 | 0.2740 | 73.9 |
+| **+ second fiction anneal (E3.3)** | 629M | 3.0578 | 21.3 | 0.5311 | **0.4718** | **0.2810** | **67.7** |
+
+- **LAMBADA:** 0.274 → **0.281**, ppl 73.9 → 67.7: twice E3.2's tokens bought less than half its gain (+0.007
+  vs +0.017). In all, 0.257 → 0.281 and ppl −31% for ~630M tokens. Diminishing returns: the public ~350M models'
+  0.43–0.52 (E3.0) came from 180–300B tokens with books mixed in from the start, not from an anneal.
+- **Cost:** FineWeb-Edu val keeps rising (3.005 → 3.058, +0.053) as the model shifts toward fiction. ARC-Easy did
+  not follow it: acc came back to 0.531 and acc_norm 0.472 is the best of the four, so E3.2's ARC drop was likely
+  noise (±0.010 on 2,376 questions) or the re-warmed lr, not lost knowledge.
+- **Samples:** "She opened the door and saw" → 19th-century-novel dialogue ("'Good-by, madam!' she said. 'I must
+  thank you.'"). Photosynthesis is still "requires the absence of light" in the first sample: facts unchanged.
+- **Runtime:** 7.4 h on our account (data prep ~3 min, 32 s/step after a 36 s start, eval ~10 min).

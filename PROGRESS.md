@@ -179,6 +179,11 @@
   (ppl 98.5 → 73.9) at a cost of val +0.026 and ARC-Easy −0.016; the FineWeb-Edu-only control got 0.266 (ppl 95.8)
   with almost no cost. So about half the gain is the anneal itself, half the fiction.
 
+- **2026-12-01, second fiction anneal (E3.3):** 800 more steps (419M tokens, ~75% books and stories none of the
+  runs had seen) from E3.2's fiction model: LAMBADA **0.281** (ppl 67.7), ARC-Easy 0.531 / acc_norm 0.472 (best yet),
+  val 3.058 (+0.053 vs the 253M). Diminishing returns: +0.007 for 2× the tokens of E3.2's +0.017. Our Kaggle GPU
+  quota is ~2 h until the Sat 5 Dec reset.
+
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
 - ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). ~~Phase 2 on our own base~~ done (E2.4); Colab Part A for the char model
