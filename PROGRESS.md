@@ -193,6 +193,13 @@
   shards and read in order; WSD at stable lr **2e-4** (lowered from 3e-4 after this test), decay over the last
   ~10–15% of the steps. Starts after the Sat 5 Dec quota reset; data prep (CPU) before then.
 
+- **2026-12-02, data for the 253M's continuation (E3.5):** `prepare_fineweb.py --mix` (tested) interleaves datasets
+  by token share inside the shards. 23.5B tokens in 3 parts (Kaggle CPU notebooks, 40–80 min each, identical on both
+  accounts): 85% FineWeb-Edu crawl CC-MAIN-2023-50 (not `sample-100BT`, which contains `sample-10BT`), 7.5% each PG-19
+  and Cosmopedia stories (after E3.2/E3.3's), val documents kept out. `configs/cont_250m.yaml` (44,800 steps, WSD
+  2e-4, decay over the last 6,000) and `kaggle_train.ipynb` start the first session from the 253M after the
+  Sat 5 Dec quota reset.
+
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
 - ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). ~~Phase 2 on our own base~~ done (E2.4); Colab Part A for the char model

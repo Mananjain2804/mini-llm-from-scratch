@@ -612,3 +612,23 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   stopped before then ends worse than the 253M even after its decay. If it is not back below by the end of the first
   week, lower the lr.
 - **Runtime:** ~3.5 h on the teammate's account (27.8 s/step, the fastest node yet; eval ~10 min).
+
+### E3.5 — Continuing the 253M on 23.5B new tokens (Kaggle 2× T4, both accounts, from 2026-12-05) — in progress
+- **Why:** about the same GPU-hours (~400) and predicted loss as a 537M trained from scratch (our Chinchilla-style
+  fit: 2.74 vs 2.77), but it builds on the 253M and can stop in any week (warmup-stable-decay).
+- **Data** (`notebooks/kaggle_prepare_data.ipynb`, `prepare_fineweb.py --mix`, 2026-12-02): 3 parts, each prepared on
+  both accounts on Kaggle CPUs (40–80 min each); the two copies of every part match (documents, shard sizes, tokens
+  per source). FineWeb-Edu from crawl CC-MAIN-2023-50 (its own 10 of 30 parquet files per part), the next PG-19 books
+  and Cosmopedia stories after E3.2/E3.3's 200M of each, the val shard's documents kept out (data card).
+
+| part | train tokens | FineWeb-Edu | PG-19 | stories | documents read |
+|---|---:|---:|---:|---:|---:|
+| 1 | 8.0B (80 shards) | 6.80B | 0.600B | 0.600B | 7,346,728 |
+| 2 | 8.0B (80 shards) | 6.80B | 0.600B | 0.600B | 7,349,466 |
+| 3 | 7.5B (75 shards) | 6.38B | 0.563B | 0.563B | 6,904,260 |
+
+- **Run:** `configs/cont_250m.yaml` on top of `llama_250m.yaml`, `notebooks/kaggle_train.ipynb`: weights of the 253M
+  (step 9,650), fresh AdamW, 44,800 steps × 524,288 = 23.5B tokens read in order. lr warmup 360 steps to 2e-4, flat,
+  then 1 − sqrt decay over the last 6,000 steps to 2e-5. 28–36 s/step: ~350–450 GPU-h, ~6–7 weeks on two accounts.
+- **What to watch:** val starts at the 253M's and rises while the lr re-warms (E3.4). It has to come back below its
+  step-0 value during the flat phase; if it hasn't by the end of the first week, lower the lr.

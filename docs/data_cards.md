@@ -102,6 +102,16 @@ Every dataset (and later, base model) used in this repo: source, size, license, 
 - **Known issues:** GPT-4 ratings have their own biases (e.g. toward longer, more polite answers). Multilingual prompts
   mixed in (mostly English).
 
+## FineWeb-Edu, crawl `CC-MAIN-2023-50` (E3.5, the 253M's continuation)
+- **Source:** the same dataset, one crawl dump: 30 parquet files, 68.4 GB, 22,135,859 documents (dataset commit
+  `87f0914`, checked 2026-12-02). License and caveats as above.
+- **Why one crawl, not `sample-100BT`:** the dataset card says `sample-10BT` was drawn from `sample-100BT`, so that
+  contains everything the 124M and the 253M trained on. A crawl is deduplicated within itself and overlaps
+  `sample-10BT` by only ~0.75% (sample-10BT's share of all 1.3T tokens).
+- **Use:** 20.0B tokens (85%) of the continuation's 23.5B, mixed with PG-19 and Cosmopedia `stories` (7.5% each: the
+  next ~1.76B tokens of each after the 200M that E3.2/E3.3 used) by `prepare_fineweb.py --mix`, in 3 parts that each
+  read their own 10 files. Documents of the val shard (`sample-10BT`'s first 10M tokens) are dropped from the mix.
+
 ## PG-19 books (E3.2, LAMBADA experiment)
 - **Source:** Hugging Face `emozilla/pg19`, a parquet copy of DeepMind's `deepmind/pg19` (the original uses a loading
   script, which `datasets` 5 no longer runs). Streamed by `scripts/prepare_fineweb.py --dataset emozilla/pg19`; the
