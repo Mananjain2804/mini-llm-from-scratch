@@ -1,0 +1,17 @@
+# Long continuation of the finished 253M (E3.5): 23.5B more tokens, 85% FineWeb-Edu from crawl CC-MAIN-2023-50
+# (the 253M trained on sample-10BT) and 7.5% each PG-19 books and Cosmopedia stories (after the 200M of each that
+# E3.2/E3.3 used), mixed inside the shards: `prepare_fineweb.py --mix`, 3 parts on Kaggle CPUs
+# (notebooks/kaggle_prepare_data.ipynb). A layer on top of llama_250m.yaml (same model, batch and precision):
+#   torchrun ... -m minillm.train configs/llama_250m.yaml configs/cont_250m.yaml --init_from=<253M ckpt.pt> --data_dir=<parts>
+# Warmup-stable-decay: lr 2e-4 held flat (3e-4 ended worse than the 253M in a short test, E3.4), then a 1 - sqrt
+# decay over the last 6,000 steps (13%). To end early at step S, resume with --max_iters=S --lr_decay_iters=S at
+# least 6,000 steps before S. 44,800 steps x 524,288 = 23.5B tokens; 2x T4 at 28-36 s/step: ~350-450 GPU-h.
+
+out_dir: checkpoints/cont_250m
+data_order: sequential   # the parts' shards in order: one pass
+max_iters: 44800
+lr_decay_iters: 44800
+lr: 2.0e-4
+min_lr: 2.0e-5
+warmup_iters: 360
+wsd_decay_iters: 6000
