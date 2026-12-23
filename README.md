@@ -1,8 +1,67 @@
-# mini-llm
+# mini-llm-from-scratch
 
-A GPT-style language model built from scratch — tokenizer, model, training loop, evaluation, sampling —
-scaled to ~124M parameters, turned into a chat assistant (SFT + DPO), then a domain fine-tune of an
-open-weight model. Full roadmap in [PLAN.md](PLAN.md); current status in [PROGRESS.md](PROGRESS.md).
+A GPT-style language model built from scratch in PyTorch: tokenizer, model, training loop, evaluation, sampling,
+chat fine-tuning (SFT + DPO) and a demo. It started as a 0.8M-parameter Shakespeare model on a laptop CPU and grew
+to a **253M-parameter Llama-style model trained on 5B+ tokens using only free Kaggle GPUs (2× T4)**.
+
+Every number below comes from a run recorded in [docs/experiments.md](docs/experiments.md). The roadmap is in
+[PLAN.md](PLAN.md) and the milestone log in [PROGRESS.md](PROGRESS.md).
+
+## Results
+
+Our models against OpenAI's checkpoints of similar size, all scored with our own `eval.py`. Val loss is on
+held-out FineWeb-Edu text, and ARC-Easy and LAMBADA are accuracy (higher is better):
+
+| model | params | training tokens | val loss ↓ | ARC-Easy ↑ | LAMBADA ↑ |
+|---|---:|---:|---:|---:|---:|
+| OpenAI GPT-2 small (reference) | 124M | — | 3.264 | 0.438 | 0.326 |
+| **Our GPT-2 124M** (E1.3b) | 124M | 2.5B | 3.308 | 0.472 | 0.193 |
+| **Our Llama-style 253M** (E3.1) | 253M | 5.06B | 3.005 | 0.535 | 0.257 |
+| … + two fiction anneals (E3.3) | 253M | +0.63B | 3.058 | 0.531 | 0.281 |
+| OpenAI GPT-2 medium (reference) | 355M | — | 2.987 | 0.491 | 0.430 |
+
+- Both our models beat OpenAI's on ARC-Easy, and the 253M nearly matches GPT-2 medium's val loss with 30% fewer
+  parameters. LAMBADA (story endings) stays our weak spot: FineWeb-Edu has little fiction, which the anneals
+  partly fix.
+- **In progress (E3.5):** the 253M continues on 23.5B new tokens (44,800 steps). At step 20,158 (45%) its
+  in-training val loss is 3.0355, below the 3.0465 it started at, after the usual rise while the learning rate
+  re-warmed.
+- **Architecture ablations** (char-level, 3 seeds each): RoPE −0.163, SwiGLU −0.098 and QK-norm −0.065 val loss
+  against the GPT-2 baseline; RoPE + RMSNorm + SwiGLU together −0.259.
+- **Chat model:** SFT on Dolly-15k, then DPO on UltraFeedback, on our own 124M. DPO's held-out reward accuracy
+  is 67%. Right chat format, with the content you'd expect from a 124M model.
+
+## What's inside
+
+- **Tokenizers:** a character-level tokenizer, and a byte-level BPE written from scratch whose encoder matches
+  `tiktoken`'s GPT-2 output token for token.
+- **Model:** a GPT with switches for RoPE, RMSNorm, SwiGLU, QK-norm and grouped-query attention. It loads
+  OpenAI's GPT-2 weights; logits match Hugging Face's to within 2.4e-4.
+- **Training:**
+  - AdamW, with warmup + cosine or warmup-stable-decay schedules.
+  - Gradient accumulation and clipping.
+  - Mixed precision: bf16, or fp16 + GradScaler on T4s.
+  - `torch.compile` and multi-GPU DDP.
+  - Atomic checkpoints with exact resume, and a wall-clock stop for Kaggle's session limit.
+- **Data:** streaming FineWeb-Edu preparation, mixing several datasets by token share, and sharded memmap
+  loaders.
+- **Evaluation:** val loss and perplexity, ARC-Easy and LAMBADA, scored the way lm-evaluation-harness does.
+  Any Hugging Face causal LM can be scored too.
+- **Chat:** a chat template with loss masking, SFT and DPO written from scratch, and a local Gradio demo.
+- **Free-GPU workflow:** Kaggle notebooks that chain 10-hour sessions on 2× T4, so long runs fit in the free
+  quota.
+
+## Documentation
+
+| file | what's in it |
+|---|---|
+| [PLAN.md](PLAN.md) | roadmap: phases, milestones, acceptance criteria |
+| [PROGRESS.md](PROGRESS.md) | milestone status, key results and every design decision |
+| [docs/experiments.md](docs/experiments.md) | every run: setup, training logs, eval tables, samples |
+| [docs/concepts.md](docs/concepts.md) | plain explanations of attention, RoPE, AdamW, DPO and more |
+| [docs/data_cards.md](docs/data_cards.md) | every dataset and model used, with its license |
+| [docs/kaggle.md](docs/kaggle.md) | running long jobs on free Kaggle GPUs from the CLI |
+| [docs/phase3.md](docs/phase3.md) | research notes for the domain fine-tune |
 
 ## Install
 
@@ -71,7 +130,7 @@ python scripts/prepare_fineweb.py --num_tokens 50000000          # mini version 
 python -m minillm.tokenizer.bpe                                  # our own BPE: train on Shakespeare, check vs GPT-2
 ```
 
-Full training needs a GPU. Free options take the code as a zip, so nothing has to be pushed to GitHub:
+Full training needs a GPU. Kaggle and Colab take the code as a zip:
 ```bash
 git archive --format=zip -o minillm_code.zip HEAD    # the code only (no data/checkpoints), ~0.3 MB
 ```
@@ -114,13 +173,40 @@ python scripts/eval_chat.py gpt2 checkpoints/sft/ckpt.pt checkpoints/dpo/ckpt.pt
 The configs are sized for a GPU (Part C of the Colab notebook runs both). CPU demo settings are in
 `docs/experiments.md` (E2.2, E2.3).
 
+## Scale-up: Llama-style 253M
+
+```bash
+# 5.06B FineWeb-Edu tokens the 124M never saw (~10 GB of shards)
+python scripts/prepare_fineweb.py --skip_tokens 2_500_000_000 --num_tokens 5_100_000_000
+torchrun --standalone --nproc_per_node=2 -m minillm.train configs/llama_250m.yaml --resume=True --max_hours=10
+```
+16 layers × 1024 wide, with RoPE, RMSNorm and SwiGLU (the best combination from the ablations): 253,133,824
+parameters. On Kaggle's 2× T4 it took 9 sessions of ~10 h. `notebooks/kaggle_train.ipynb` runs one session,
+resumes from the previous session's output, and saves before Kaggle's time limit.
+
+The continuation (E3.5) stacks `configs/cont_250m.yaml` on top of `llama_250m.yaml`. It mixes FineWeb-Edu, PG-19
+books and Cosmopedia stories inside the shards (`prepare_fineweb.py --mix`) and uses a warmup-stable-decay schedule,
+so the run can stop cleanly in any week.
+
+## Status
+
+| phase | what | status |
+|---|---|---|
+| 0 | char-level Shakespeare: tokenizer, bigram, GPT, training loop | done |
+| 1 | GPT-2 124M on FineWeb-Edu: BPE, data pipeline, DDP, ablations, eval | done |
+| 2 | chat model: chat format, SFT, DPO, Gradio demo | done |
+| scale-up | Llama-style 253M (done), fiction anneals (done), 23.5B-token continuation | in progress (45%) |
+| 3 | domain fine-tune of an open-weight model | planned |
+| 4 | deploy: KV cache, quantization, model cards | planned |
+
 ## Layout
 
 ```
-src/minillm/   library code (utils, tokenizers, model, training, ...)
-tests/         pytest tests — every milestone adds its own
-docs/          concepts.md (explanations), data_cards.md (dataset licenses), experiments.md (results)
-configs/       YAML experiment configs
-scripts/       data preparation scripts
+src/minillm/          library: tokenizers, model, data, train, eval, sample, chat, sft, dpo, app
+tests/                pytest tests; every milestone adds its own
+configs/              YAML configs, from tiny_test (CPU, minutes) to llama_250m and cont_250m
+scripts/              data preparation, ablations, chat eval, cloud run script
+notebooks/            Kaggle and Colab notebooks for the GPU runs
+docs/                 experiments, concepts, data cards, Kaggle guide, research notes
 data/, checkpoints/   generated, gitignored
 ```
