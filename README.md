@@ -210,3 +210,8 @@ notebooks/            Kaggle and Colab notebooks for the GPU runs
 docs/                 experiments, concepts, data cards, Kaggle guide, research notes
 data/, checkpoints/   generated, gitignored
 ```
+
+## License
+
+The code is released under the [MIT License](LICENSE). Datasets and pretrained weights keep their own licenses;
+see [docs/data_cards.md](docs/data_cards.md).
