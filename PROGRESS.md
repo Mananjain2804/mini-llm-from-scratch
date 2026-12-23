@@ -19,6 +19,7 @@
 | M2.3 DPO | ✅ Done (2026-11-18) | `dpo.py` (DPO loss from scratch, frozen reference, resumable) + `prepare_dpo_data.py` (UltraFeedback binarized, MIT: 29,505 train / 964 val pairs <= 512 tokens). CPU demo, 400 pairs on top of E2.2's SFT model: held-out **reward margin 0 → +0.253 → +0.302**, reward accuracy **63%**, val loss 0.693 → 0.614; answers ~2x longer (median 21 → 40 tokens: DPO length bias). SFT-vs-DPO samples in experiments.md (E2.3). `pytest` 40 passed |
 | M2.4 Demo | ✅ Done (2026-11-18) | `python -m minillm.app --ckpt=...` serves a Gradio chat on 127.0.0.1:7860 (local only, analytics off). Verified in a browser: multi-turn chat works end to end |
 | S1 Llama-style 253M (scale-up 1/3) | ✅ Done (2026-11-30) | `configs/llama_250m.yaml`: 16 layers × 1024, RoPE + RMSNorm + SwiGLU, 253,133,824 params; 9,650 steps = 5.06B FineWeb-Edu tokens the 124M never saw (`prepare_fineweb.py --skip_tokens`, tested: skipping reproduces the next shard byte for byte). CPU test: trains, saves (3.0 GB), resumes. Kaggle: ~87 GPU-h on 2× T4. **9 sessions, ~86 GPU-h: val 3.005, ARC-Easy 0.535, LAMBADA 0.257** (124M: 3.308 / 0.472 / 0.193; GPT-2 medium 355M: 2.987 / 0.491 / 0.430); see E3.1, E3.0 |
+| S1b 253M continuation (E3.5) | 🔄 In progress (from 2026-12-05) | 23.5B new tokens (85% FineWeb-Edu, 7.5% each PG-19 and stories), 44,800 steps, WSD lr 2e-4. **Step 20,158 (45%) after 20 sessions: in-training val 3.0465 → 3.0355** (peak 3.1365 at step 1,600 while the lr re-warmed; low 3.0301 at step 19,900). See E3.5 |
 
 ## Environment (dev laptop)
 - Windows 11, Python 3.13.7, torch 2.15.0+cpu, 10 CPU threads, no GPU → GPU work goes to Colab/Kaggle.
@@ -200,7 +201,19 @@
   2e-4, decay over the last 6,000) and `kaggle_train.ipynb` start the first session from the 253M after the
   Sat 5 Dec quota reset.
 
+- **2026-12-05 → 22, E3.5 sessions 1–20:** a script (`chain_cont.py`, kept local: it holds account details) chains the
+  sessions across both Kaggle accounts: it pushes the next session when one ends, if the other account has at least
+  2 h of quota left. 20 sessions in three quota weeks reached **step 20,158 / 44,800**. Val rose to 3.1365 by step
+  1,600 (the re-warm cost E3.4 predicted), then fell steadily; it dropped back below its step-0 value (3.0465) for
+  good around step 15,900, in week 3 rather than week 1 as hoped. It kept falling, so the lr stayed at 2e-4. Speed
+  varies by Kaggle machine: 27.5–33.3 s/step. Several handoffs were late because the laptop running the chain was
+  asleep. Next sessions start after the Sat 26 Dec quota reset. Session table in experiments.md (E3.5).
+
+- **2026-12-23, GitHub:** the repo is published as `mini-llm-from-scratch` (private for now). Before the first push,
+  commit e-mails were switched to the GitHub no-reply address (backup bundle kept locally); the code is
+  unchanged.
+
 ## Open issues
 - PyYAML parses `6e-4` as a string — write floats in YAML as `6.0e-4` (documented in `load_config`).
 - ~~char model GPU run~~ done (E0.5b). ~~124M run~~ done (E1.3b). ~~Phase 2 on our own base~~ done (E2.4); Colab Part A for the char model
-  (M0.5 target val < 1.6). The code goes up as `minillm_code.zip` (`git archive`), no GitHub push needed.
+  (M0.5 target val < 1.6). Kaggle and Colab still get the code as `minillm_code.zip` (`git archive`).

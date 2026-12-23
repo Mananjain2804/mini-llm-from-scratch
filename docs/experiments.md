@@ -632,3 +632,24 @@ Training batches (4 pairs each, averaged per 10 steps, noisy): margin +0.007 (st
   then 1 − sqrt decay over the last 6,000 steps to 2e-5. 28–36 s/step: ~350–450 GPU-h, ~6–7 weeks on two accounts.
 - **What to watch:** val starts at the 253M's and rises while the lr re-warms (E3.4). It has to come back below its
   step-0 value during the flat phase; if it hasn't by the end of the first week, lower the lr.
+- **Progress so far** (in-training val = random batches of the FineWeb-Edu val shard; `eval.py` runs at the end):
+
+| step | 0 | 1,600 | 2,000 | 4,000 | 6,000 | 8,000 | 10,000 | 12,000 | 14,000 | 16,000 | 18,000 | 20,000 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| val | 3.0465 | **3.1365** | 3.1326 | 3.1116 | 3.1041 | 3.0853 | 3.0790 | 3.0655 | 3.0528 | 3.0473 | 3.0346 | 3.0330 |
+
+| quota week | sessions | steps | val at the last step |
+|---|---|---|---:|
+| 2 Dec (leftover quota) | 1–2 | 0 → 324 | 3.1007 |
+| 5–9 Dec | 3–8 | 324 → 7,018 | 3.0970 |
+| 12–16 Dec | 9–14 | 7,018 → 13,316 | 3.0545 |
+| 19–22 Dec | 15–20 | 13,316 → 20,158 | 3.0355 |
+
+- **Re-warm and recovery:** val peaked at 3.1365 (step 1,600, +0.090) as the lr re-warmed to 2e-4, as E3.4 predicted,
+  then fell about 0.005 per 1,000 steps. It dropped below its step-0 value for good around step 15,900 (week 3, not
+  week 1 as hoped). The trend was steady, so the lr stayed at 2e-4. Low so far: **3.0301 at step 19,900**. One
+  spike at step 18,390 (train loss 3.05, grad norm 0.89) was gone by step 18,500.
+- **Throughput:** 27.5–33.3 s/step depending on the Kaggle machine (16–19k tok/s, MFU 22–24%); ~1,000–1,300 steps per
+  ~9–10 h session. Sessions alternate between the two accounts, each with 30 GPU-h per week, so a quota week
+  gives ~6 sessions (~6,500 steps). The remaining 24,642 steps need ~4 more quota weeks. The decay starts at step
+  38,800.
